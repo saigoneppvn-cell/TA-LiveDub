@@ -91,7 +91,7 @@ class SettingsProvider : ContentProvider() {
     }
     override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.ta.livedub.config"
     override fun insert(uri: Uri, values: ContentValues?): Uri? { update(uri, values, null, null); return ConfigContract.SETTINGS_URI }
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>) = 0
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
         val c = context ?: return 0
         val old = ConfigContract.loadFromPrefs(c)
