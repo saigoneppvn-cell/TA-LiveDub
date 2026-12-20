@@ -42,6 +42,21 @@ class MainHook : IXposedHookLoadPackage {
     }
 
     private fun hookOkHttp(p: XC_LoadPackage.LoadPackageParam) {
+        // Capture subtitle URLs when Flow constructs an OkHttp request. This is
+        // independent of OkHttp's internal RealCall implementation/version.
+        runCatching {
+            val requestBuilder = XposedHelpers.findClassIfExists("okhttp3.Request$Builder", p.classLoader)
+            if (requestBuilder != null) {
+                XposedBridge.hookAllMethods(requestBuilder, "build", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val request = param.result ?: return
+                        val url = runCatching { XposedHelpers.callMethod(request, "url").toString() }.getOrNull()
+                        if (url != null) capture(url, "okhttp:Request.Builder.build")
+                    }
+                })
+                Log.i(TAG, "OkHttp Request.Builder hook installed")
+            } else Log.w(TAG, "OkHttp Request.Builder class not found in Flow classloader")
+        }.onFailure { Log.w(TAG, "OkHttp Request.Builder hook failed", it) }
         val classes = listOf("okhttp3.internal.connection.RealCall", "okhttp3.RealCall")
         var hooked = false
         classes.forEach { name ->
@@ -59,7 +74,7 @@ class MainHook : IXposedHookLoadPackage {
                 hooked = true
             }.onFailure { Log.i(TAG, "OkHttp class unavailable: $name") }
         }
-        Log.i(TAG, "OkHttp hook installed=$hooked")
+        Log.i(TAG, "OkHttp RealCall hook installed=$hooked")
     }
 
     private fun hookUrlConnection() {
@@ -75,6 +90,7 @@ class MainHook : IXposedHookLoadPackage {
     }
 
     private fun hookPlayerClock(p: XC_LoadPackage.LoadPackageParam) {
+        var clockHooks = 0
         listOf("androidx.media3.exoplayer.ExoPlayerImpl", "com.google.android.exoplayer2.ExoPlayerImpl").forEach { name ->
             runCatching {
                 val cls = XposedHelpers.findClassIfExists(name, p.classLoader) ?: return@runCatching
@@ -87,8 +103,11 @@ class MainHook : IXposedHookLoadPackage {
                         DubController.onVideoPosition(pos, playing)
                     }
                 })
-            }.onFailure { Log.i(TAG, "Player clock unavailable: $name") }
+                clockHooks++
+                Log.i(TAG, "Player clock hook installed: $name")
+            }.onFailure { Log.i(TAG, "Player clock unavailable: $name", it) }
         }
+        Log.i(TAG, "Player clock hooks installed=$clockHooks")
     }
 
     private fun capture(url: String, source: String) {
