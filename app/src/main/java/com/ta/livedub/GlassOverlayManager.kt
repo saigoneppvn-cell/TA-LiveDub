@@ -72,6 +72,6 @@ object GlassOverlayManager {
   })
  }
  fun show(text:String){subtitle?.apply{text.let{this.text=it};visibility=if(text.isBlank())View.GONE else View.VISIBLE}}
- private fun glass(fill:String,stroke:String,r:Float)=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=r; setStroke(dp(host,1).toFloat(),Color.parseColor(stroke)) }
+ private fun glass(fill:String,stroke:String,r:Float)=GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius=r; setStroke(dp(host,1),Color.parseColor(stroke)) }
  private fun dp(a:Activity?,v:Int)=((a?.resources?.displayMetrics?.density?:1f)*v).toInt()
 }
