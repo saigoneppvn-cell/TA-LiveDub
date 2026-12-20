@@ -20,23 +20,23 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class SettingsActivity : Activity() {
-    private val ink = Color.rgb(28, 48, 69)
-    private val secondary = Color.rgb(91, 112, 133)
+    private val ink = Color.rgb(29, 41, 57)
+    private val secondary = Color.rgb(105, 122, 142)
     private val blue = Color.rgb(0, 122, 255)
-    private val paleBlue = Color.rgb(229, 242, 255)
+    private val paleBlue = Color.rgb(239, 247, 255)
     private val success = Color.rgb(22, 145, 105)
     private val danger = Color.rgb(205, 72, 72)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun glassCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(18), dp(18), dp(18))
+        setPadding(dp(20), dp(20), dp(20), dp(20))
         background = GradientDrawable().apply {
-            setColor(0xEFFFFFFF.toInt())
-            cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), 0xBFFFFFFF.toInt())
+            setColor(0xE8FFFFFF.toInt())
+            cornerRadius = dp(26).toFloat()
+            setStroke(dp(1), 0xD9FFFFFF.toInt())
         }
-        elevation = dp(5).toFloat()
+        elevation = dp(2).toFloat()
     }
 
     private fun label(value: String, size: Float = 14f, color: Int = ink) =
@@ -46,9 +46,9 @@ class SettingsActivity : Activity() {
             setTextColor(color)
         }
 
-    private fun sectionTitle(value: String) = label(value, 18f, ink).apply {
+    private fun sectionTitle(value: String) = label(value, 17f, ink).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setPadding(0, 0, 0, dp(12))
+        setPadding(0, 0, 0, dp(16))
     }
 
     private fun addCard(root: LinearLayout, title: String): LinearLayout {
@@ -70,9 +70,9 @@ class SettingsActivity : Activity() {
             setText(value)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
-                setColor(0xFFF5F9FD.toInt())
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), 0xFFD8E5F1.toInt())
+                setColor(0xFFF9FCFF.toInt())
+                cornerRadius = dp(17).toFloat()
+                setStroke(dp(1), 0xFFE1EBF5.toInt())
             }
             if (secret) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
@@ -85,9 +85,9 @@ class SettingsActivity : Activity() {
         setTextColor(Color.WHITE)
         background = GradientDrawable().apply {
             setColor(blue)
-            cornerRadius = dp(15).toFloat()
+            cornerRadius = dp(18).toFloat()
         }
-        minHeight = dp(50)
+        minHeight = dp(54)
         stateListAnimator = null
     }
 
@@ -114,18 +114,18 @@ class SettingsActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(18), dp(26), dp(18), dp(32))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(222, 239, 255), Color.rgb(239, 247, 255), Color.rgb(230, 243, 255))
+                intArrayOf(Color.rgb(235, 245, 255), Color.rgb(246, 250, 255), Color.rgb(230, 242, 255))
             )
         }
         scroll.addView(root)
 
-        root.addView(label("TA-LiveDub", 30f, ink).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        root.addView(label("TA-LiveDub", 32f, ink).apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
         })
-        root.addView(label("Dịch phụ đề và lồng tiếng Việt đồng bộ", 14f, secondary))
+        root.addView(label("Dịch phụ đề · Lồng tiếng Việt đồng bộ", 15f, secondary))
         root.addView(label("● LSPatch đang hoạt động", 13f, success).apply {
             setPadding(0, dp(10), 0, dp(22))
         })
@@ -208,7 +208,7 @@ class SettingsActivity : Activity() {
             geminiStatus.setTextColor(secondary)
             thread {
                 val result = runCatching {
-                    val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" +
+                    val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/${TranslationClient.MODEL_ID}:generateContent?key=" +
                         URLEncoder.encode(key, "UTF-8")
                     val payload = JSONObject()
                         .put("contents", JSONArray().put(JSONObject()
