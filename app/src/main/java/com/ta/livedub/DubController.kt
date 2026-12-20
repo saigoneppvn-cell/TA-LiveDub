@@ -32,6 +32,7 @@ object DubController {
     private var tts: TtsAudioPlayer? = null
     private val prepared = ConcurrentHashMap<Int, File>()
     private val preparing = ConcurrentHashMap.newKeySet<Int>()
+    private val fetching = ConcurrentHashMap.newKeySet<String>()
     private val lastScheduled = AtomicLong(-1)
     private var observer: ContentObserver? = null
 
@@ -66,19 +67,38 @@ object DubController {
     fun onSubtitleUrlCaptured(urlStr: String, source: String) {
         if (urlStr == lastCapture) return
         Log.i(TAG, "Subtitle captured source=$source"); lastCaptionUrl = urlStr; reloadSettings()
-        if (!settings.overlayEnabled) return
+        if (!settings.overlayEnabled) {
+            Log.i(TAG, "Subtitle URL retained; overlay processing is disabled")
+            return
+        }
         capture(urlStr)
     }
-    fun capture(url: String) {
-        if (url == lastCapture) return
-        lastCaptionUrl = url; lastCapture = url
+    fun capture(url: String, force: Boolean = false) {
+        if (url.isBlank()) return
+        if (!force && url == lastCapture && cues.isNotEmpty()) return
+        if (!fetching.add(url)) return
+        lastCaptionUrl = url
+        main.post { if (active) GlassOverlayManager.show("ĐANG TẢI PHỤ ĐỀ…") }
         scope.launch {
-            val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang) }.getOrElse { Log.w(TAG, "Subtitle fetch failed", it); emptyList() }
-            if (found.isNotEmpty()) {
-                cues = found; prepared.values.forEach { it.delete() }; prepared.clear(); preparing.clear(); lastScheduled.set(-1)
-                Log.i(TAG, "Loaded ${found.size} subtitle cues")
-                if (active) found.indices.take(5).forEach(::prepareCue)
-            } else Log.w(TAG, "No subtitle cues parsed from captured URL")
+            try {
+                val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang) }
+                    .getOrElse { Log.w(TAG, "Subtitle fetch failed; URL can be retried", it); emptyList() }
+                if (found.isNotEmpty()) {
+                    lastCapture = url
+                    cues = found
+                    prepared.values.forEach { it.delete() }
+                    prepared.clear(); preparing.clear(); lastScheduled.set(-1)
+                    Log.i(TAG, "Loaded ${found.size} subtitle cues")
+                    main.post { if (active) GlassOverlayManager.show("ĐÃ BẮT ĐƯỢC ${found.size} DÒNG PHỤ ĐỀ") }
+                    if (active) found.indices.take(5).forEach(::prepareCue)
+                } else {
+                    if (lastCapture == url) lastCapture = ""
+                    Log.w(TAG, "No subtitle cues parsed from captured URL; next capture may retry")
+                    main.post { if (active) GlassOverlayManager.show("CHƯA ĐỌC ĐƯỢC PHỤ ĐỀ — ĐANG CHỜ TÍN HIỆU MỚI") }
+                }
+            } finally {
+                fetching.remove(url)
+            }
         }
     }
     fun setDubbingActive(on: Boolean) {
@@ -87,8 +107,19 @@ object DubController {
             tts?.stop(); prepared.values.forEach { it.delete() }; prepared.clear(); preparing.clear(); lastScheduled.set(-1)
             applyPlayerVolume(); main.post { GlassOverlayManager.show("LỒNG TIẾNG: TẮT") }
         } else {
-            applyPlayerVolume(); cues.indices.take(5).forEach(::prepareCue)
-            main.post { GlassOverlayManager.show("LỒNG TIẾNG: BẬT") }
+            applyPlayerVolume()
+            main.post { GlassOverlayManager.show("ĐANG KHỞI ĐỘNG LỒNG TIẾNG…") }
+            if (cues.isNotEmpty()) {
+                cues.indices.take(5).forEach(::prepareCue)
+                main.post { GlassOverlayManager.show("LỒNG TIẾNG BẬT — ĐÃ CÓ ${cues.size} DÒNG PHỤ ĐỀ") }
+            } else {
+                val cachedUrl = lastCaptionUrl
+                if (cachedUrl.isNotBlank()) capture(cachedUrl, force = true)
+                else {
+                    main.post { GlassOverlayManager.show("ĐANG CHỜ FLOW PHÁT PHỤ ĐỀ…") }
+                    Log.w(TAG, "Dubbing enabled but no subtitle URL has been captured yet")
+                }
+            }
         }
     }
     fun onVideoPosition(positionMs: Long, isPlaying: Boolean) {
@@ -125,7 +156,9 @@ object DubController {
             try {
                 val cue = cues[index]
                 val translateStarted = android.os.SystemClock.elapsedRealtime()
+                main.post { if (active) GlassOverlayManager.show("ĐANG DỊCH PHỤ ĐỀ…") }
                 val translated = cue.vi ?: TranslationClient.translate(appContext ?: return@launch, cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
+                main.post { if (active) GlassOverlayManager.show("ĐÃ DỊCH — ĐANG TẠO GIỌNG…") }
                 Log.i(TAG, "Translation cue=" + index + " ms=" + (android.os.SystemClock.elapsedRealtime() - translateStarted) + " chars=" + translated.length)
                 val file = tts?.prepare(translated, settings.voice)
                     ?: error("Bộ phát giọng đọc chưa được khởi tạo.")
