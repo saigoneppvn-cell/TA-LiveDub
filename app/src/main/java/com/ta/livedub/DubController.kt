@@ -68,7 +68,7 @@ object DubController {
   if (safePosition + 700 < previousPosition) lastScheduled.set(-1)
   previousPosition=safePosition
   videoPosition=safePosition; playing=isPlaying
-  if (!isPlaying && ttsSpeaking) { lastScheduled.set(-1); tts?.stop() }
+  if (!isPlaying) { lastScheduled.set(-1); if(ttsSpeaking) tts?.stop() }
   if(!active||!isPlaying||cues.isEmpty()) return
   val index=cues.indexOfLast { it.startMs<=positionMs }
   if(index<0) return
