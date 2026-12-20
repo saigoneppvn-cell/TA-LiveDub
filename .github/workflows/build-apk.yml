@@ -18,13 +18,15 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TA-LiveDub-debug
+          name: TA-LiveDub-Flow-debug-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Publish GitHub Release
+          retention-days: 30
+      - name: Publish uniquely tagged GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0-preview app/build/outputs/apk/debug/app-debug.apk \
-            --title "TA-LiveDub v0.1.0 Preview" \
-            --notes "Preview build of TA-LiveDub. Includes YouTube caption capture hooks, subtitle translation/TTS scheduling, and independent original/TTS volume controls. Build completed in GitHub Actions. Runtime compatibility with the installed YouTube version and LSPatch has not yet been verified on a physical device; treat this as a preview build."
+          TAG="flow-preview-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
+            --title "TA-LiveDub Flow Preview #${GITHUB_RUN_NUMBER}" \
+            --notes "TA-LiveDub Flow migration build. Automated debug APK. Flow package hook compatibility and playback synchronization still require validation on a real device."
