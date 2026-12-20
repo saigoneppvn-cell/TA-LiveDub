@@ -1,7 +1,7 @@
 name: Build and Release TA-LiveDub APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/korvatts-ondevice ]
   workflow_dispatch:
 permissions:
   contents: write
@@ -18,15 +18,17 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TA-LiveDub-Flow-debug-${{ github.run_number }}
+          name: TA-LiveDub-Korva-debug-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Publish uniquely tagged GitHub Release
+      - name: Publish Korva preview release
+        if: github.ref == 'refs/heads/feat/korvatts-ondevice'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="flow-preview-${GITHUB_RUN_NUMBER}"
+          TAG="korva-preview-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
-            --title "TA-LiveDub Flow Preview #${GITHUB_RUN_NUMBER}" \
-            --notes "TA-LiveDub Flow migration build. Automated debug APK. Flow package hook compatibility and playback synchronization still require validation on a real device."
+            --target "$GITHUB_SHA" \
+            --title "TA-LiveDub Korva Preview #${GITHUB_RUN_NUMBER}" \
+            --notes "KorvaTTS Android integration preview. Build verification only: model download and on-device audio synthesis still require real-device validation."
