@@ -1,16 +1,38 @@
-# TA-LiveDub
+# TA-LiveDub for Flow
 
-First Android/Kotlin implementation baseline based on the supplied Master Specification.
+TA-LiveDub is an Xposed/LSPatch module that captures Flow subtitle requests, parses JSON3 captions, translates cues to Vietnamese, and sends translated text to a VieNeu-compatible TTS server.
+
+## Supported Flow package identifiers
+- Stable: `io.github.aedev.flow`
+- Nightly: `io.github.aedev.flow.nightly`
+- Legacy: `com.flow.youtube`
+
+Package names and internal player/network implementations can change between Flow releases. Hook compatibility must be verified against the installed build.
+
+## Preserved processing pipeline
+- `SubtitleParser`: fetches and parses timedtext JSON3 events.
+- `TranslationClient`: translates subtitle cues using Gemini.
+- `TtsAudioPlayer`: requests and plays VieNeu-TTS audio.
+
+## Configuration
+The module settings app stores values in `ta_livedub_prefs` and exposes them through:
+`content://com.ta.livedub.config/settings`
+
+Fields: `server_url`, `api_key`, `voice`, `source_lang`, `original_volume`, `dub_volume`, `overlay_enabled`.
 
 ## Build
-Open in Android Studio with JDK 17 and Android SDK 35, or run `gradle assembleDebug`.
+Use JDK 17 and Android SDK 35:
+```bash
+gradle --no-daemon assembleDebug
+```
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Current implementation boundaries (not acceptance-complete)
-- Xposed entry point, Activity overlay, JSON3 parser, Gemini request, VieNeu `/v1/audio/speech` request, and debug APK workflow are included.
-- The URL hook is best-effort. YouTube may use Cronet/OkHttp rather than `java.net.URL`; subtitle capture is not guaranteed.
-- Subtitle cues are currently processed sequentially, not synchronized to the YouTube playback clock.
-- Android does not expose per-app volume control to an ordinary app. The original-audio ducking control is not yet wired to YouTube's internal audio path.
-- TTS gain is capped at 100% in this baseline. 150% requires PCM/AudioTrack gain processing.
-- SettingsActivity currently saves settings in its own app process; loading those preferences in YouTube's process still needs integration.
-- Test with a clean, recoverable YouTube APK. Never distribute API keys in source control.
+## Diagnostics
+Filter Logcat by `TA-LiveDub`. Expected messages include:
+- `Injected into Flow package=...`
+- `OkHttp hook installed=...`
+- `Subtitle URL captured via ...`
+- `Loaded N subtitle cues`
+
+## Limitations
+The Flow hook points are best-effort and depend on the Flow version's OkHttp and Media3 internals. Subtitle URL capture, playback-clock hooks, and real-device synchronization must be tested on the target Flow build. The original audio ducking uses ExoPlayer's `setVolume` when that method is exposed by the hooked player; it is not guaranteed for every player implementation. Keep API keys out of source control.

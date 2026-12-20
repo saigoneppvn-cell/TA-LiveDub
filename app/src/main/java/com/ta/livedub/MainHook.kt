@@ -1,92 +1,102 @@
 package com.ta.livedub
+
 import android.app.Activity
 import android.util.Log
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.net.URL
 
 class MainHook : IXposedHookLoadPackage {
- override fun handleLoadPackage(p: XC_LoadPackage.LoadPackageParam) {
-  if (p.packageName != "com.google.android.youtube") return
-  Log.i("TA-LiveDub","Injected into YouTube")
-  runCatching {
-   XposedHelpers.findAndHookMethod(Activity::class.java,"onResume",object:XC_MethodHook(){
-    override fun afterHookedMethod(param:MethodHookParam) {
-     val a=param.thisObject as? Activity ?: return
-     val n=a.javaClass.name
-     if(n.contains("WatchWhileActivity",true)||n.contains("MainActivity",true)) a.runOnUiThread { DubController.attach(a) }
+    companion object {
+        private const val TAG = "TA-LiveDub"
+        private val TARGETS = setOf("io.github.aedev.flow", "io.github.aedev.flow.nightly", "com.flow.youtube")
     }
-   })
-  }.onFailure { Log.w("TA-LiveDub","Activity hook failed",it) }
 
-  runCatching {
-   XposedHelpers.findAndHookMethod(URL::class.java,"openConnection",object:XC_MethodHook(){
-    override fun beforeHookedMethod(param:MethodHookParam) { (param.thisObject as? URL)?.toString()?.let(::capture) }
-   })
-  }.onFailure { Log.w("TA-LiveDub","URL hook failed",it) }
-  runCatching {
-   XposedHelpers.findAndHookMethod(URL::class.java,"openConnection",java.net.Proxy::class.java,object:XC_MethodHook(){
-    override fun beforeHookedMethod(param:MethodHookParam) { (param.thisObject as? URL)?.toString()?.let(::capture) }
-   })
-  }.onFailure { Log.i("TA-LiveDub","URL proxy hook unavailable") }
-
-  // OkHttp is used by multiple YouTube services and is a second independent capture path.
-  runCatching {
-   XposedHelpers.findAndHookMethod("okhttp3.Request\$Builder",p.classLoader,"build",object:XC_MethodHook(){
-    override fun afterHookedMethod(param:MethodHookParam) {
-     val url=runCatching { XposedHelpers.callMethod(param.result,"url").toString() }.getOrNull()
-     url?.let(::capture)
+    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
+        if (lpparam.packageName !in TARGETS) return
+        Log.i(TAG, "Injected into Flow package=${lpparam.packageName}")
+        hookActivityLifecycle(lpparam)
+        hookOkHttp(lpparam)
+        hookUrlConnection()
+        hookPlayerClock(lpparam)
     }
-   })
-  }.onFailure { Log.i("TA-LiveDub","OkHttp hook not present") }
 
-  // Cronet builders keep the requested URL in a String field on common YouTube builds.
-  listOf("org.chromium.net.impl.CronetUrlRequestBuilderImpl","org.chromium.net.impl.CronetUrlRequest").forEach { name ->
-   runCatching {
-    val cls=XposedHelpers.findClassIfExists(name,p.classLoader) ?: return@runCatching
-    cls.declaredConstructors.filter { ctor -> ctor.parameterTypes.any { it==String::class.java } }.forEach { ctor ->
-     XposedBridge.hookMethod(ctor,object:XC_MethodHook(){
-      override fun beforeHookedMethod(param:MethodHookParam) {
-       param.args.filterIsInstance<String>().forEach(::capture)
-      }
-     })
+    private fun hookActivityLifecycle(p: XC_LoadPackage.LoadPackageParam) {
+        runCatching {
+            XposedHelpers.findAndHookMethod(Activity::class.java, "onResume", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val activity = param.thisObject as? Activity ?: return
+                    val name = activity.javaClass.name
+                    if (name == "io.github.aedev.flow.MainActivity" ||
+                        name == "io.github.aedev.flow.nightly.MainActivity" ||
+                        name == "com.flow.youtube.MainActivity" ||
+                        name.endsWith(".MainActivity")) {
+                        activity.runOnUiThread { DubController.attach(activity) }
+                    }
+                }
+            })
+        }.onFailure { Log.w(TAG, "Activity hook failed", it) }
     }
-    cls.declaredMethods.filter { it.name=="build" || it.name=="start" }.forEach { method ->
-     XposedBridge.hookMethod(method,object:XC_MethodHook(){
-      override fun beforeHookedMethod(param:MethodHookParam) {
-       var c:Class<*>?=param.thisObject.javaClass
-       while(c!=null) {
-        c.declaredFields.filter { it.type==String::class.java }.forEach { f ->
-         runCatching { f.isAccessible=true; (f.get(param.thisObject) as? String)?.let(::capture) }
+
+    private fun hookOkHttp(p: XC_LoadPackage.LoadPackageParam) {
+        val classes = listOf("okhttp3.internal.connection.RealCall", "okhttp3.RealCall")
+        var hooked = false
+        classes.forEach { name ->
+            runCatching {
+                val cls = XposedHelpers.findClassIfExists(name, p.classLoader) ?: return@runCatching
+                listOf("execute", "enqueue").forEach { method ->
+                    XposedBridge.hookAllMethods(cls, method, object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val request = runCatching { XposedHelpers.callMethod(param.thisObject, "request") }.getOrNull()
+                            val url = request?.let { runCatching { XposedHelpers.callMethod(it, "url").toString() }.getOrNull() }
+                            if (url != null) capture(url, "okhttp:$name.$method")
+                        }
+                    })
+                }
+                hooked = true
+            }.onFailure { Log.i(TAG, "OkHttp class unavailable: $name") }
         }
-        c=c.superclass
-       }
-      }
-     })
+        Log.i(TAG, "OkHttp hook installed=$hooked")
     }
-   }.onFailure { Log.i("TA-LiveDub","Cronet hook unavailable: $name") }
-  }
 
-  // Read the actual ExoPlayer clock; do not play subtitle audio as a blind sequential queue.
-  listOf("com.google.android.exoplayer2.ExoPlayerImpl","androidx.media3.exoplayer.ExoPlayerImpl").forEach { name ->
-   runCatching {
-    XposedHelpers.findAndHookMethod(name,p.classLoader,"getCurrentPosition",object:XC_MethodHook(){
-     override fun afterHookedMethod(param:MethodHookParam) {
-      val pos=param.result as? Long ?: return
-      DubController.registerPlayer(param.thisObject)
-      val playing=runCatching { XposedHelpers.callMethod(param.thisObject,"isPlaying") as Boolean }.getOrDefault(false)
-      DubController.onVideoPosition(pos,playing)
-     }
-    })
-   }.onFailure { Log.i("TA-LiveDub","ExoPlayer clock hook unavailable: $name") }
-  }
+    private fun hookUrlConnection() {
+        listOf(emptyArray<Class<*>>(), arrayOf(java.net.Proxy::class.java)).forEach { args ->
+            runCatching {
+                if (args.isEmpty()) XposedHelpers.findAndHookMethod(URL::class.java, "openConnection", object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) { (param.thisObject as? URL)?.toString()?.let { capture(it, "java.net.URL") } }
+                }) else XposedHelpers.findAndHookMethod(URL::class.java, "openConnection", java.net.Proxy::class.java, object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) { (param.thisObject as? URL)?.toString()?.let { capture(it, "java.net.URL.Proxy") } }
+                })
+            }.onFailure { Log.i(TAG, "URL hook unavailable", it) }
+        }
+    }
 
+    private fun hookPlayerClock(p: XC_LoadPackage.LoadPackageParam) {
+        listOf("androidx.media3.exoplayer.ExoPlayerImpl", "com.google.android.exoplayer2.ExoPlayerImpl").forEach { name ->
+            runCatching {
+                val cls = XposedHelpers.findClassIfExists(name, p.classLoader) ?: return@runCatching
+                XposedBridge.hookAllMethods(cls, "getCurrentPosition", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val pos = param.result as? Long ?: return
+                        val player = param.thisObject
+                        DubController.registerPlayer(player)
+                        val playing = runCatching { XposedHelpers.callMethod(player, "isPlaying") as Boolean }.getOrDefault(false)
+                        DubController.onVideoPosition(pos, playing)
+                    }
+                })
+            }.onFailure { Log.i(TAG, "Player clock unavailable: $name") }
+        }
+    }
 
- }
- private fun capture(url:String) {
-  if(url.contains("timedtext",true)) DubController.capture(url)
- }
+    private fun capture(url: String, source: String) {
+        val lower = url.lowercase()
+        if ((lower.contains("/api/timedtext") || lower.contains("timedtext")) &&
+            (lower.contains("fmt=json3") || lower.contains("fmt=srv3") || lower.contains("v="))) {
+            Log.i(TAG, "Subtitle URL captured via $source")
+            DubController.onSubtitleUrlCaptured(url, source)
+        }
+    }
 }
