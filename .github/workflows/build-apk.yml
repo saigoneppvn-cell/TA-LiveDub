@@ -2,6 +2,8 @@ name: Build and Release TA-LiveDub APK
 on:
   push:
     branches: [ main, feat/korvatts-ondevice ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 permissions:
   contents: write
