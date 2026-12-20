@@ -74,7 +74,45 @@ class MainHook : IXposedHookLoadPackage {
                 hooked = true
             }.onFailure { Log.i(TAG, "OkHttp class unavailable: $name") }
         }
+        // Parse Flow InnerTube caption metadata from the result already consumed by Flow.
+        // Never read the response stream a second time.
+        runCatching {
+            val bodyClass = XposedHelpers.findClassIfExists("okhttp3.ResponseBody", p.classLoader)
+            if (bodyClass != null) {
+                XposedBridge.hookAllMethods(bodyClass, "string", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val body = param.result as? String ?: return
+                        captureCaptionTracks(body, "okhttp:ResponseBody.string")
+                    }
+                })
+                XposedBridge.hookAllMethods(bodyClass, "bytes", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val body = param.result as? ByteArray ?: return
+                        if (body.size <= 8_000_000) captureCaptionTracks(String(body, Charsets.UTF_8), "okhttp:ResponseBody.bytes")
+                    }
+                })
+                Log.i(TAG, "OkHttp response caption parser hooks installed")
+            } else Log.w(TAG, "OkHttp ResponseBody class not found")
+        }.onFailure { Log.w(TAG, "OkHttp response hook failed", it) }
         Log.i(TAG, "OkHttp RealCall hook installed=$hooked")
+    }
+
+    private fun captureCaptionTracks(response: String, source: String) {
+        if (!response.contains("captionTracks")) return
+        runCatching {
+            val root = org.json.JSONObject(response)
+            val player = root.optJSONObject("playerResponse") ?: root
+            val captions = player.optJSONObject("captions")
+                ?.optJSONObject("playerCaptionsTracklistRenderer")
+                ?: root.optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")
+            val tracks = captions?.optJSONArray("captionTracks") ?: return
+            for (i in 0 until tracks.length()) {
+                val track = tracks.optJSONObject(i) ?: continue
+                val url = track.optString("baseUrl").takeIf { it.startsWith("http") } ?: continue
+                Log.i(TAG, "Caption track found lang=" + track.optString("languageCode") + " source=$source")
+                DubController.onSubtitleUrlCaptured(url, "innerTube:$source")
+            }
+        }.onFailure { Log.w(TAG, "Could not parse captionTracks response", it) }
     }
 
     private fun hookUrlConnection() {
