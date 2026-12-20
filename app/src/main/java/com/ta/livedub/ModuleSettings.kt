@@ -10,6 +10,7 @@ import android.net.Uri
 data class DubSettings(
     val serverUrl: String = "http://192.168.1.100:8000/v1",
     val geminiKey: String = "",
+    val geminiModel: String = "",
     val voice: String = "Mai Anh",
     val sourceLang: String = "Auto",
     val originalVolume: Int = 20,
@@ -24,19 +25,21 @@ object ConfigContract {
     const val PREFS = "ta_livedub_prefs"
     const val SERVER_URL = "server_url"
     const val API_KEY = "api_key"
+    const val GEMINI_MODEL = "gemini_model"
     const val VIENEU_API_KEY = "vieneu_api_key"
     const val VOICE = "voice"
     const val SOURCE_LANG = "source_lang"
     const val ORIGINAL_VOLUME = "original_volume"
     const val DUB_VOLUME = "dub_volume"
     const val OVERLAY_ENABLED = "overlay_enabled"
-    val COLUMNS = arrayOf(SERVER_URL, API_KEY, VOICE, SOURCE_LANG, ORIGINAL_VOLUME, DUB_VOLUME, OVERLAY_ENABLED, VIENEU_API_KEY)
+    val COLUMNS = arrayOf(SERVER_URL, API_KEY, VOICE, SOURCE_LANG, ORIGINAL_VOLUME, DUB_VOLUME, OVERLAY_ENABLED, VIENEU_API_KEY, GEMINI_MODEL)
 
     fun loadFromPrefs(context: Context): DubSettings {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return DubSettings(
             serverUrl = p.getString(SERVER_URL, "http://192.168.1.100:8000/v1") ?: "",
             geminiKey = p.getString(API_KEY, "") ?: "",
+            geminiModel = p.getString(GEMINI_MODEL, "") ?: "",
             voice = p.getString(VOICE, "Mai Anh") ?: "Mai Anh",
             sourceLang = p.getString(SOURCE_LANG, "Auto") ?: "Auto",
             originalVolume = p.getInt(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
@@ -50,6 +53,7 @@ object ConfigContract {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(SERVER_URL, settings.serverUrl.trim())
             .putString(API_KEY, settings.geminiKey.trim())
+            .putString(GEMINI_MODEL, settings.geminiModel.trim())
             .putString(VIENEU_API_KEY, settings.vieneuApiKey.trim())
             .putString(VOICE, settings.voice.trim())
             .putString(SOURCE_LANG, settings.sourceLang)
@@ -68,6 +72,7 @@ object ConfigContract {
             DubSettings(
                 serverUrl = str(SERVER_URL, "http://192.168.1.100:8000/v1"),
                 geminiKey = str(API_KEY, ""),
+                geminiModel = str(GEMINI_MODEL, ""),
                 voice = str(VOICE, "Mai Anh"),
                 sourceLang = str(SOURCE_LANG, "Auto"),
                 originalVolume = int(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
@@ -93,7 +98,7 @@ class SettingsProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         val s = values()
         return MatrixCursor(ConfigContract.COLUMNS).apply {
-            addRow(arrayOf(s.serverUrl, s.geminiKey, s.voice, s.sourceLang, s.originalVolume, s.ttsVolume, if (s.overlayEnabled) 1 else 0, s.vieneuApiKey))
+            addRow(arrayOf(s.serverUrl, s.geminiKey, s.voice, s.sourceLang, s.originalVolume, s.ttsVolume, if (s.overlayEnabled) 1 else 0, s.vieneuApiKey, s.geminiModel))
             setNotificationUri(context?.contentResolver, ConfigContract.SETTINGS_URI)
         }
     }
@@ -109,6 +114,7 @@ class SettingsProvider : ContentProvider() {
         val next = old.copy(
             serverUrl = text(ConfigContract.SERVER_URL, old.serverUrl),
             geminiKey = text(ConfigContract.API_KEY, old.geminiKey),
+            geminiModel = text(ConfigContract.GEMINI_MODEL, old.geminiModel),
             vieneuApiKey = text(ConfigContract.VIENEU_API_KEY, old.vieneuApiKey),
             voice = text(ConfigContract.VOICE, old.voice),
             sourceLang = text(ConfigContract.SOURCE_LANG, old.sourceLang),
