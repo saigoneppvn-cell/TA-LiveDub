@@ -64,6 +64,7 @@ class MainHook : IXposedHookLoadPackage {
     XposedHelpers.findAndHookMethod(name,p.classLoader,"getCurrentPosition",object:XC_MethodHook(){
      override fun afterHookedMethod(param:MethodHookParam) {
       val pos=param.result as? Long ?: return
+      DubController.registerPlayer(param.thisObject)
       val playing=runCatching { XposedHelpers.callMethod(param.thisObject,"isPlaying") as Boolean }.getOrDefault(false)
       DubController.onVideoPosition(pos,playing)
      }
@@ -71,17 +72,7 @@ class MainHook : IXposedHookLoadPackage {
    }.onFailure { Log.i("TA-LiveDub","ExoPlayer clock hook unavailable: $name") }
   }
 
-  // This sink belongs to ExoPlayer's YouTube audio, not the separate MediaPlayer TTS output.
-  listOf("com.google.android.exoplayer2.audio.DefaultAudioSink","androidx.media3.exoplayer.audio.DefaultAudioSink").forEach { name ->
-   runCatching {
-    XposedHelpers.findAndHookMethod(name,p.classLoader,"setVolume",Float::class.javaPrimitiveType,object:XC_MethodHook(){
-     override fun beforeHookedMethod(param:MethodHookParam) {
-      val gain=DubController.originalAudioPercent.coerceIn(0,100)/100f
-      param.args[0]=((param.args[0] as Number).toFloat()*gain).coerceIn(0f,1f)
-     }
-    })
-   }.onFailure { Log.i("TA-LiveDub","ExoPlayer audio hook unavailable: $name") }
-  }
+
  }
  private fun capture(url:String) {
   if(url.contains("timedtext",true)) DubController.capture(url)
