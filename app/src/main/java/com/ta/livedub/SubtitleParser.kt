@@ -8,15 +8,20 @@ data class Cue(val startMs:Long,val endMs:Long,val text:String,@Volatile var vi:
 
 object SubtitleParser {
  private val http=OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).build()
- fun fetch(url:String,sourceLang:String="Auto"):List<Cue> {
+ fun fetch(url:String,sourceLang:String="Auto",forwardHeaders:Map<String,String> = emptyMap()):List<Cue> {
   val clean = withoutQueryParameter(url, "fmt")
   val localized = if(sourceLang=="Auto") clean else withQueryParameter(clean, "lang", sourceLang.lowercase())
   val jsonUrl = withQueryParameter(localized, "fmt", "json3")
-  val req=Request.Builder().url(jsonUrl)
-   .header("User-Agent","com.google.android.youtube")
-   .header("Accept","application/json,text/plain,*/*")
-   .header("Accept-Language","vi,en-US;q=0.9,en;q=0.8")
-   .build()
+  val builder = Request.Builder().url(jsonUrl)
+   builder.header("User-Agent", forwardHeaders.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: "com.google.android.youtube")
+   builder.header("Accept","application/json,text/plain,*/*")
+   builder.header("Accept-Language", forwardHeaders.entries.firstOrNull { it.key.equals("Accept-Language", true) }?.value ?: "vi,en-US;q=0.9,en;q=0.8")
+   forwardHeaders.forEach { (name, value) ->
+    if (name.isNotBlank() && value.isNotBlank() && name.lowercase() in setOf("cookie","authorization","referer","origin")) {
+     builder.header(name, value)
+    }
+   }
+   val req = builder.build()
   http.newCall(req).execute().use { r ->
    if(!r.isSuccessful) return emptyList()
    val events=JSONObject(r.body?.string().orEmpty()).optJSONArray("events")?:return emptyList()
