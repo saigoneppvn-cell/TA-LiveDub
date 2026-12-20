@@ -37,7 +37,10 @@ object DubController {
 
     fun attach(activity: Activity) {
         appContext = activity.applicationContext
-        if (tts == null) tts = TtsAudioPlayer(activity.applicationContext).also { it.onSpeakingChanged = { speaking -> ttsSpeaking = speaking; applyPlayerVolume() } }
+        if (tts == null) tts = TtsAudioPlayer(activity.applicationContext).also {
+            it.onSpeakingChanged = { speaking -> ttsSpeaking = speaking; applyPlayerVolume() }
+            it.onPlaybackError = { message -> main.post { if (active) GlassOverlayManager.show("LỖI PHÁT GIỌNG: $message") } }
+        }
         reloadSettings()
         if (observer == null) {
             observer = object : ContentObserver(main) { override fun onChange(selfChange: Boolean) { reloadSettings() } }
@@ -123,11 +126,13 @@ object DubController {
                 val cue = cues[index]
                 val translated = cue.vi ?: TranslationClient.translate(appContext ?: return@launch, cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
                 val file = tts?.prepare(translated, settings.voice)
-                if (file != null) prepared[index] = file
+                    ?: error("Bộ phát giọng đọc chưa được khởi tạo.")
+                prepared[index] = file
+                Log.i(TAG, "Prepared dubbed audio cue=" + index + " chars=" + translated.length + " bytes=" + file.length())
             } catch (t: Throwable) {
                 Log.e(TAG, "Cue preparation failed index=$index", t)
                 val reason = (t.message ?: t.javaClass.simpleName).take(110)
-                main.post { if (active) GlassOverlayManager.show("LỖI DỊCH: $reason") }
+                main.post { if (active) GlassOverlayManager.show("KHÔNG TẠO ĐƯỢC GIỌNG: $reason") }
             }
             finally { preparing.remove(index) }
         }
