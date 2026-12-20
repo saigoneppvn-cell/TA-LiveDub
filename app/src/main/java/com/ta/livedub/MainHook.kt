@@ -92,6 +92,26 @@ class MainHook : IXposedHookLoadPackage {
                         if (body.size <= 8_000_000) captureCaptionTracks(String(body, Charsets.UTF_8), "okhttp:ResponseBody.bytes")
                     }
                 })
+                // Inspect a bounded Okio peek buffer without consuming Flow's original source.
+                XposedBridge.hookAllMethods(bodyClass, "source", object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val source = param.result ?: return
+                        runCatching {
+                            val peek = XposedHelpers.callMethod(source, "peek") ?: return@runCatching
+                            // request() may return false at EOF for short bodies; the buffer can
+                            // still contain useful bytes, so inspect it regardless of that result.
+                            runCatching { XposedHelpers.callMethod(peek, "request", 512L * 1024L) }
+                            val buffer = XposedHelpers.callMethod(peek, "getBuffer") ?: return@runCatching
+                            val size = (XposedHelpers.callMethod(buffer, "size") as? Long) ?: 0L
+                            if (size <= 0L || size > 8_000_000L) return@runCatching
+                            // readUtf8() drains only the peek's private buffer, never Flow's source.
+                            val text = XposedHelpers.callMethod(buffer, "readUtf8") as? String ?: return@runCatching
+                            if (text.contains("captionTracks") || text.contains("timedtext")) {
+                                captureCaptionTracks(text, "okhttp:ResponseBody.source")
+                            }
+                        }.onFailure { Log.i(TAG, "ResponseBody.source peek inspection skipped", it) }
+                    }
+                })
                 Log.i(TAG, "OkHttp response caption parser hooks installed")
             } else Log.w(TAG, "OkHttp ResponseBody class not found")
         }.onFailure { Log.w(TAG, "OkHttp response hook failed", it) }
