@@ -45,7 +45,7 @@ class MainHook : IXposedHookLoadPackage {
         // Capture subtitle URLs when Flow constructs an OkHttp request. This is
         // independent of OkHttp's internal RealCall implementation/version.
         runCatching {
-            val requestBuilder = XposedHelpers.findClassIfExists("okhttp3.Request$Builder", p.classLoader)
+            val requestBuilder = XposedHelpers.findClassIfExists("okhttp3.Request\$Builder", p.classLoader)
             if (requestBuilder != null) {
                 XposedBridge.hookAllMethods(requestBuilder, "build", object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
