@@ -104,6 +104,27 @@ object TranslationClient {
         throw lastError ?: IllegalStateException("Không có model Gemini nào phản hồi thành công.")
     }
 
+    private fun firstWorkingTranslation(
+        key: String,
+        prompt: String,
+        skipModel: String = ""
+    ): Pair<String, String> {
+        val candidates = availableModels(key).filterNot { it == skipModel }
+        var lastError: Exception? = null
+        for (model in candidates) {
+            try {
+                generate(model, key, prompt).use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.isSuccessful) return model to translationText(body)
+                    lastError = apiError(response.code, body)
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("Không có model Gemini nào phản hồi thành công.")
+    }
+
     /** Discover by testing each listed model until the first HTTP 200. */
     @Throws(Exception::class)
     fun discoverAndVerify(key: String): String =
@@ -150,19 +171,18 @@ object TranslationClient {
         }
         return try {
             if (model.isBlank()) {
-                model = firstWorkingModel(key, prompt)
-                saveSelectedModel(context, key, model)
-                // The successful model test above used the actual subtitle prompt.
-                return translateWithModel(model, key, prompt)
+                val (workingModel, translated) = firstWorkingTranslation(key, prompt)
+                saveSelectedModel(context, key, workingModel)
+                return translated
             }
             try {
                 translateWithModel(model, key, prompt)
             } catch (first: GeminiApiException) {
                 if (!isModelUnavailable(first)) throw first
                 // Model removed/unavailable: fetch the list again and try every other candidate.
-                val replacement = firstWorkingModel(key, prompt)
+                val (replacement, translated) = firstWorkingTranslation(key, prompt, skipModel = model)
                 saveSelectedModel(context, key, replacement)
-                translateWithModel(replacement, key, prompt)
+                translated
             }
         } catch (_: Exception) {
             text
