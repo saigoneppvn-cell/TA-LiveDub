@@ -25,10 +25,7 @@ class SettingsActivity : Activity() {
     private val blue = Color.rgb(0, 122, 255)
     private val paleBlue = Color.rgb(229, 242, 255)
     private val success = Color.rgb(22, 145, 105)
-    private val danger = Color.rgb(205,  sixty(),  seventy())
-    private fun sixty() =  seventy()
-    private fun seventy() =  seventyValue()
-    private fun seventyValue() = 72
+    private val danger = Color.rgb(205, 72, 72)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun glassCard(): LinearLayout = LinearLayout(this).apply {
