@@ -49,7 +49,7 @@ object ConfigContract {
         )
     }
 
-    fun saveToPrefs(context: Context, settings: DubSettings) {
+    fun saveToPrefs(context: Context, settings: DubSettings, notify: Boolean = true) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(SERVER_URL, settings.serverUrl.trim())
             .putString(API_KEY, settings.geminiKey.trim())
@@ -61,27 +61,58 @@ object ConfigContract {
             .putInt(DUB_VOLUME, settings.ttsVolume.coerceIn(0, 150))
             .putBoolean(OVERLAY_ENABLED, settings.overlayEnabled)
             .apply()
-        context.contentResolver.notifyChange(SETTINGS_URI, null)
+        if (notify && context.packageName == "com.ta.livedub") {
+            runCatching { context.contentResolver.notifyChange(SETTINGS_URI, null) }
+        }
     }
 
-    fun loadFromProvider(context: Context): DubSettings = runCatching {
-        context.contentResolver.query(SETTINGS_URI, COLUMNS, null, null, null)?.use { c ->
-            if (!c.moveToFirst()) return@use loadFromPrefs(context)
-            fun str(key: String, fallback: String) = c.getString(c.getColumnIndexOrThrow(key)) ?: fallback
-            fun int(key: String, fallback: Int) = c.getInt(c.getColumnIndexOrThrow(key))
-            DubSettings(
-                serverUrl = str(SERVER_URL, "http://192.168.1.100:8000/v1"),
-                geminiKey = str(API_KEY, ""),
-                geminiModel = str(GEMINI_MODEL, ""),
-                voice = str(VOICE, "khanh_vy").takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy",
-                sourceLang = str(SOURCE_LANG, "Auto"),
-                originalVolume = int(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
-                ttsVolume = int(DUB_VOLUME, 100).coerceIn(0, 150),
-                overlayEnabled = c.getInt(c.getColumnIndexOrThrow(OVERLAY_ENABLED)) != 0,
-                vieneuApiKey = str(VIENEU_API_KEY, "")
-            )
-        } ?: loadFromPrefs(context)
-    }.getOrElse { loadFromPrefs(context) }
+    fun saveFromHostApp(context: Context, settings: DubSettings) {
+        saveToPrefs(context, settings, notify = false)
+        if (context.packageName != "com.ta.livedub") {
+            runCatching {
+                val values = ContentValues().apply {
+                    put(SERVER_URL, settings.serverUrl.trim())
+                    put(API_KEY, settings.geminiKey.trim())
+                    put(GEMINI_MODEL, settings.geminiModel.trim())
+                    put(VIENEU_API_KEY, settings.vieneuApiKey.trim())
+                    put(VOICE, settings.voice.takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy")
+                    put(SOURCE_LANG, settings.sourceLang)
+                    put(ORIGINAL_VOLUME, settings.originalVolume.coerceIn(0, 100))
+                    put(DUB_VOLUME, settings.ttsVolume.coerceIn(0, 150))
+                    put(OVERLAY_ENABLED, settings.overlayEnabled)
+                }
+                context.contentResolver.update(SETTINGS_URI, values, null, null)
+            }
+        }
+    }
+
+    fun loadFromProvider(context: Context): DubSettings {
+        val local = loadFromPrefs(context)
+        return runCatching {
+            context.contentResolver.query(SETTINGS_URI, COLUMNS, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use local
+                fun str(key: String, fallback: String) = c.getString(c.getColumnIndexOrThrow(key)) ?: fallback
+                fun int(key: String, fallback: Int) = c.getInt(c.getColumnIndexOrThrow(key))
+                val providerKey = str(API_KEY, "")
+                val providerModel = str(GEMINI_MODEL, "")
+                val merged = DubSettings(
+                    serverUrl = str(SERVER_URL, local.serverUrl),
+                    geminiKey = providerKey.ifBlank { local.geminiKey },
+                    geminiModel = providerModel.ifBlank { local.geminiModel },
+                    voice = str(VOICE, local.voice).takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy",
+                    sourceLang = str(SOURCE_LANG, local.sourceLang),
+                    originalVolume = int(ORIGINAL_VOLUME, local.originalVolume).coerceIn(0, 100),
+                    ttsVolume = int(DUB_VOLUME, local.ttsVolume).coerceIn(0, 150),
+                    overlayEnabled = c.getInt(c.getColumnIndexOrThrow(OVERLAY_ENABLED)) != 0,
+                    vieneuApiKey = str(VIENEU_API_KEY, local.vieneuApiKey)
+                )
+                if (providerKey.isNotBlank() && context.packageName != "com.ta.livedub") {
+                    saveToPrefs(context, merged, notify = false)
+                }
+                merged
+            } ?: local
+        }.getOrElse { local }
+    }
 }
 
 object ModuleSettings {
@@ -101,6 +132,18 @@ class SettingsProvider : ContentProvider() {
             addRow(arrayOf(s.serverUrl, s.geminiKey, s.voice, s.sourceLang, s.originalVolume, s.ttsVolume, if (s.overlayEnabled) 1 else 0, s.vieneuApiKey, s.geminiModel))
             setNotificationUri(context?.contentResolver, ConfigContract.SETTINGS_URI)
         }
+    }
+    override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor? {
+        if (mode != "r") return null
+        val ctx = context ?: return null
+        val segments = uri.pathSegments ?: return null
+        if (segments.size != 3 || segments[0] != "korvatts") return null
+        val dirName = segments[1]
+        val fileName = segments[2]
+        if (dirName !in setOf("onnx", "voice_styles") || fileName.contains("..") || fileName.contains('/')) return null
+        val file = java.io.File(java.io.File(java.io.File(ctx.filesDir, "korvatts"), dirName), fileName)
+        if (!file.isFile || file.length() <= 0L) return null
+        return android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
     }
     override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.ta.livedub.config"
     override fun insert(uri: Uri, values: ContentValues?): Uri? { update(uri, values, null, null); return ConfigContract.SETTINGS_URI }

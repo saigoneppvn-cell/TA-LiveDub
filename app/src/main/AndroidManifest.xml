@@ -8,6 +8,7 @@
     </queries>
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:label="TA-LiveDub"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
