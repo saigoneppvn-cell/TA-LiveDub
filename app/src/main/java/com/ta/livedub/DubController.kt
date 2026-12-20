@@ -16,6 +16,7 @@ object DubController {
  @Volatile private var videoPosition=0L
  @Volatile private var previousPosition=0L
  @Volatile private var lastCapture=""
+ @Volatile private var lastCaptionUrl=""
  @Volatile private var settings=DubSettings()
  private var tts:TtsAudioPlayer?=null
  @Volatile private var activePlayer:Any?=null
@@ -32,7 +33,13 @@ object DubController {
   GlassOverlayManager.onOriginalVolumeChanged={ originalAudioPercent=it.coerceIn(0,100); settings=settings.copy(originalVolume=originalAudioPercent); applyPlayerVolume() }
   GlassOverlayManager.onTtsVolumeChanged={ settings=settings.copy(ttsVolume=it.coerceIn(0,150)) }
   GlassOverlayManager.onVoiceChanged={ settings=settings.copy(voice=it) }
-  GlassOverlayManager.onLanguageChanged={ settings=settings.copy(sourceLang=it) }
+  GlassOverlayManager.onLanguageChanged={ value ->
+   if(settings.sourceLang!=value) {
+    settings=settings.copy(sourceLang=value)
+    val url=lastCaptionUrl
+    if(url.isNotBlank()) { lastCapture=""; capture(url) }
+   }
+  }
  }
  private fun readSettings(a:Activity):DubSettings=runCatching {
   a.contentResolver.query(android.net.Uri.parse("content://com.ta.livedub.settings/config"),null,null,null,null)?.use { c ->
@@ -45,10 +52,11 @@ object DubController {
   else cues.indices.take(5).forEach(::prepareCue)
  }
  fun capture(url:String) {
+  lastCaptionUrl=url
   if(url==lastCapture) return
   lastCapture=url
   scope.launch {
-   val found=runCatching { SubtitleParser.fetch(url) }.getOrElse { Log.w("TA-LiveDub","Caption fetch failed",it); emptyList() }
+   val found=runCatching { SubtitleParser.fetch(url,settings.sourceLang) }.getOrElse { Log.w("TA-LiveDub","Caption fetch failed",it); emptyList() }
    if(found.isNotEmpty()) {
     cues=found; prepared.values.forEach { it.delete() }; prepared.clear(); preparing.clear(); lastScheduled.set(-1)
     if(active) found.indices.take(5).forEach(::prepareCue)
