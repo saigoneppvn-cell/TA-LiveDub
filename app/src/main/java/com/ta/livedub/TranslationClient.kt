@@ -16,9 +16,9 @@ class GeminiApiException(val httpCode: Int, detail: String) :
 object TranslationClient {
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
     private val http = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private fun encodedKey(key: String) = URLEncoder.encode(key, "UTF-8")
@@ -141,10 +141,28 @@ object TranslationClient {
         )
     }
 
-    private fun translationText(body: String): String =
-        JSONObject(body).getJSONArray("candidates").getJSONObject(0)
-            .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-            .getString("text").trim()
+    private fun translationText(body: String): String {
+        val root = JSONObject(body)
+        val candidates = root.optJSONArray("candidates")
+            ?: throw IllegalStateException(
+                root.optJSONObject("promptFeedback")?.optString("blockReason")
+                    ?.takeIf { !it.isNullOrBlank() }
+                    ?.let { "Gemini chặn nội dung: $it" }
+                    ?: "Gemini không trả về candidates: ${body.take(500)}"
+            )
+        if (candidates.length() == 0) throw IllegalStateException("Gemini trả về danh sách bản dịch rỗng.")
+        val content = candidates.optJSONObject(0)?.optJSONObject("content")
+            ?: throw IllegalStateException("Gemini không trả về nội dung bản dịch.")
+        val parts = content.optJSONArray("parts") ?: JSONArray()
+        val translated = buildString {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                append(part.optString("text"))
+            }
+        }.trim()
+        if (translated.isBlank()) throw IllegalStateException("Gemini trả về nội dung trống.")
+        return translated
+    }
 
     private fun translateWithModel(model: String, key: String, prompt: String): String {
         generate(model, key, prompt).use { response ->
@@ -155,7 +173,8 @@ object TranslationClient {
     }
 
     fun translate(context: Context, text: String, key: String, lang: String): String {
-        if (key.isBlank()) return text
+        require(key.isNotBlank()) { "Chưa có Gemini API key. Mở Cài đặt và xác nhận kết nối Gemini." }
+        require(text.isNotBlank()) { "Phụ đề đầu vào đang trống." }
         val prompt = "Translate this subtitle into concise natural Vietnamese for dubbing. Preserve names and specialist terminology. Source language: $lang. Return only the Vietnamese translation. Text: $text"
         var model = ModuleSettings.current.geminiModel.ifBlank {
             ConfigContract.loadFromPrefs(context).geminiModel
@@ -175,8 +194,9 @@ object TranslationClient {
                 saveSelectedModel(context, key, replacement)
                 translated
             }
-        } catch (_: Exception) {
-            text
+        } catch (e: Exception) {
+            android.util.Log.e("TA-LiveDub", "Gemini translation failed", e)
+            throw e
         }
     }
 }
