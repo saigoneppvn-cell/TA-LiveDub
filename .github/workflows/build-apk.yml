@@ -1,4 +1,5 @@
 name: Build and Release TA-LiveDub APK
+# Korva branch preview builds are separate from the stable main release.
 on:
   push:
     branches: [ main, feat/korvatts-ondevice ]
