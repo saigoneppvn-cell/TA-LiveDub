@@ -9,14 +9,14 @@ data class Cue(val startMs:Long,val endMs:Long,val text:String,@Volatile var vi:
 object SubtitleParser {
  private val http=OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).build()
  fun fetch(url:String,sourceLang:String="Auto"):List<Cue> {
-  var clean=url.replace(Regex("&fmt=[^&]*"),"").replace(Regex("\\?fmt=[^&]*&?"),"?")
-  if(sourceLang!="Auto") {
-   val lang=sourceLang.lowercase()
-   clean=if(Regex("[?&]lang=[^&]*").containsMatchIn(clean)) clean.replace(Regex("([?&])lang=[^&]*"),"\$1lang=$lang")
-   else clean+(if(clean.contains("?"))"&" else "?")+"lang=$lang"
-  }
-  val jsonUrl=clean+(if(clean.contains("?"))"&" else "?")+"fmt=json3"
-  val req=Request.Builder().url(jsonUrl).header("User-Agent","com.google.android.youtube").build()
+  val clean = withoutQueryParameter(url, "fmt")
+  val localized = if(sourceLang=="Auto") clean else withQueryParameter(clean, "lang", sourceLang.lowercase())
+  val jsonUrl = withQueryParameter(localized, "fmt", "json3")
+  val req=Request.Builder().url(jsonUrl)
+   .header("User-Agent","com.google.android.youtube")
+   .header("Accept","application/json,text/plain,*/*")
+   .header("Accept-Language","vi,en-US;q=0.9,en;q=0.8")
+   .build()
   http.newCall(req).execute().use { r ->
    if(!r.isSuccessful) return emptyList()
    val events=JSONObject(r.body?.string().orEmpty()).optJSONArray("events")?:return emptyList()
@@ -29,5 +29,23 @@ object SubtitleParser {
     }
    }.sortedBy { it.startMs }
   }
+ }
+ private fun withoutQueryParameter(rawUrl:String,name:String):String {
+  val hash=rawUrl.indexOf('#')
+  val base=if(hash>=0) rawUrl.substring(0,hash) else rawUrl
+  val fragment=if(hash>=0) rawUrl.substring(hash) else ""
+  val q=base.indexOf('?')
+  if(q<0) return rawUrl
+  val path=base.substring(0,q)
+  val kept=base.substring(q+1).split('&').filter { it.isNotEmpty() && it.substringBefore('=')!=name }
+  return path+(if(kept.isEmpty()) "" else "?"+kept.joinToString("&"))+fragment
+ }
+
+ private fun withQueryParameter(rawUrl:String,name:String,value:String):String {
+  val clean=withoutQueryParameter(rawUrl,name)
+  val hash=clean.indexOf('#')
+  val base=if(hash>=0) clean.substring(0,hash) else clean
+  val fragment=if(hash>=0) clean.substring(hash) else ""
+  return base+(if(base.contains('?')) "&" else "?")+name+"="+java.net.URLEncoder.encode(value,"UTF-8")+fragment
  }
 }
