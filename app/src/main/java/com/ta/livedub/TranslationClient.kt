@@ -122,12 +122,15 @@ object TranslationClient {
         firstWorkingModel(key, "Reply with OK.")
 
     private fun saveSelectedModel(context: Context, key: String, model: String) {
-        val current = ConfigContract.loadFromPrefs(context)
-        ConfigContract.saveToPrefs(context, current.copy(
-            geminiKey = key,
-            geminiModel = model.removePrefix("models/").trim()
-        ))
-        ModuleSettings.current = ConfigContract.loadFromPrefs(context)
+        val cleanModel = model.removePrefix("models/").trim()
+        val base = if (context.packageName == "com.ta.livedub") {
+            ConfigContract.loadFromPrefs(context)
+        } else {
+            ModuleSettings.current
+        }
+        val updated = base.copy(geminiKey = key, geminiModel = cleanModel)
+        ModuleSettings.current = updated
+        ConfigContract.saveFromHostApp(context, updated)
     }
 
     private fun isModelUnavailable(error: GeminiApiException): Boolean {
@@ -173,11 +176,15 @@ object TranslationClient {
     }
 
     fun translate(context: Context, text: String, key: String, lang: String): String {
-        require(key.isNotBlank()) { "Chưa có Gemini API key. Mở Cài đặt và xác nhận kết nối Gemini." }
+        require(key.isNotBlank()) { "Chưa có Gemini API key. Mở bảng ♫ hoặc Cài đặt để nhập key." }
         require(text.isNotBlank()) { "Phụ đề đầu vào đang trống." }
-        val prompt = "Translate this subtitle into concise natural Vietnamese for dubbing. Preserve names and specialist terminology. Source language: $lang. Return only the Vietnamese translation. Text: $text"
+        val prompt = if (lang.isBlank() || lang.equals("Auto", ignoreCase = true)) {
+            "Auto-detect the source language of this subtitle and translate it into concise, natural Vietnamese for voice dubbing. Preserve proper names and specialist terminology. Return only the Vietnamese translation. Text: $text"
+        } else {
+            "Translate this subtitle from $lang into concise, natural Vietnamese for voice dubbing. Preserve proper names and specialist terminology. Return only the Vietnamese translation. Text: $text"
+        }
         var model = ModuleSettings.current.geminiModel.ifBlank {
-            ConfigContract.loadFromPrefs(context).geminiModel
+            ConfigContract.loadFromProvider(context).geminiModel
         }
         return try {
             if (model.isBlank()) {

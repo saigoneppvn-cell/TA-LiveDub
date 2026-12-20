@@ -25,12 +25,51 @@ class KorvaModelManager(context: Context) {
             "quang_huy" to "Quang Huy · Nam", "thanh_phong" to "Thanh Phong · Nam")
         val CORE = listOf("duration_predictor.onnx","text_encoder.onnx","vector_estimator.onnx","vocoder.onnx","tts.json","unicode_indexer.json")
     }
-    private val root = File(context.filesDir, "korvatts")
+    private val appContext = context.applicationContext
+    private val root = File(appContext.filesDir, "korvatts")
     val onnx = File(root, "onnx")
     val voices = File(root, "voice_styles")
     private val http = OkHttpClient.Builder().connectTimeout(30,TimeUnit.SECONDS).readTimeout(180,TimeUnit.SECONDS).build()
     fun ready() = CORE.all { File(onnx,it).let { f -> f.isFile && f.length()>0 } } &&
         VOICES.keys.all { File(voices,"$it.json").let { f -> f.isFile && f.length()>0 } }
+
+    suspend fun syncFromProviderIfNeeded(progress:(String)->Unit = {}): Boolean = withContext(Dispatchers.IO) {
+        if (ready()) return@withContext true
+        if (appContext.packageName == "com.ta.livedub") return@withContext false
+        val coroutineContext = currentCoroutineContext()
+        onnx.mkdirs(); voices.mkdirs()
+        val paths = CORE.map { "onnx/$it" } + VOICES.keys.map { "voice_styles/$it.json" }
+        var copiedAll = true
+        for ((i, p) in paths.withIndex()) {
+            coroutineContext.ensureActive()
+            val dst = File(root, p)
+            if (dst.isFile && dst.length() > 0) continue
+            val uri = android.net.Uri.parse("content://${ConfigContract.AUTHORITY}/korvatts/$p")
+            val ok = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
+                    progress("Đang đồng bộ ${(i + 1)}/${paths.size} · ${dst.name}")
+                    val part = File(dst.parentFile, dst.name + ".part")
+                    part.delete()
+                    FileOutputStream(part).use { out ->
+                        val buf = ByteArray(131072)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                        out.fd.sync()
+                    }
+                    part.length() > 0 && part.renameTo(dst)
+                } ?: false
+            }.getOrDefault(false)
+            if (!ok) {
+                copiedAll = false
+                break
+            }
+        }
+        copiedAll && ready()
+    }
 
     suspend fun download(progress:(String)->Unit) = withContext(Dispatchers.IO) {
         val coroutineContext = currentCoroutineContext()
