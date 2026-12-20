@@ -11,7 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Xposed API is published from the official Xposed Maven repository.
+        // Xposed API 82 is mirrored by Appodeal; api.xposed.info is retained as fallback.
+        maven { url = uri("https://artifactory.appodeal.com/appodeal-public/") }
         maven { url = uri("https://api.xposed.info/") }
     }
 }
