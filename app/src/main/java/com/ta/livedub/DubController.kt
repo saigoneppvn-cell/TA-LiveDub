@@ -306,12 +306,18 @@ object DubController {
                     prepared.values.forEach { it.delete() }
                     prepared.clear(); preparing.clear(); lastScheduled.set(-1)
                     Log.i(TAG, "Loaded ${found.size} subtitle cues")
-                    main.post { if (active) GlassOverlayManager.show("ĐÃ BẮT ĐƯỢC ${found.size} DÒNG PHỤ ĐỀ") }
+                    main.post {
+                        GlassOverlayManager.updateDiagnostics("Đã bắt ${found.size} dòng", activePlayer != null)
+                        if (active) GlassOverlayManager.show("ĐÃ BẮT ĐƯỢC ${found.size} DÒNG PHỤ ĐỀ")
+                    }
                     if (active) found.indices.take(5).forEach(::prepareCue)
                 } else {
                     if (lastCapture == url) lastCapture = ""
                     Log.w(TAG, "No subtitle cues parsed from captured URL; next capture may retry")
-                    main.post { if (active) GlassOverlayManager.show("CHƯA ĐỌC ĐƯỢC PHỤ ĐỀ — ĐANG CHỜ TÍN HIỆU MỚI") }
+                    main.post {
+                        GlassOverlayManager.updateDiagnostics("0 dòng (lỗi tải/đọc)", activePlayer != null)
+                        if (active) GlassOverlayManager.show("CHƯA ĐỌC ĐƯỢC PHỤ ĐỀ — ĐANG CHỜ TÍN HIỆU MỚI")
+                    }
                 }
             } finally {
                 fetching.remove(url)
@@ -430,6 +436,8 @@ object DubController {
         if (activePlayer !== player) {
             activePlayer = player
             applyPlayerVolume()
+            val subInfo = if (cues.isNotEmpty()) "Đã bắt ${cues.size} dòng" else if (lastCaptionUrl.isNotBlank()) "Đã bắt URL" else "Đang chờ"
+            main.post { GlassOverlayManager.updateDiagnostics(subInfo, true) }
         }
     }
 
