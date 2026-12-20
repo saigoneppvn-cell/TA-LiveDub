@@ -120,38 +120,79 @@ class MainHook : IXposedHookLoadPackage {
     // requests subtitle bytes. Hook this native boundary: it works even when Flow changes its
     // HTTP stack (OkHttp, Cronet, Ktor, etc.).
     private fun hookFlowCaptionResolver(p: XC_LoadPackage.LoadPackageParam) {
-        val className = "io.github.aedev.flow.player.stream.CaptionTrackResolver"
-        runCatching {
-            val resolver = XposedHelpers.findClassIfExists(className, p.classLoader)
-            if (resolver == null) {
-                Log.w(TAG, "Flow CaptionTrackResolver class not found")
-                return
-            }
-            var hooked = 0
-            listOf("resolve", "resolveTracklist").forEach { methodName ->
+        val resolver = runCatching {
+            XposedHelpers.findClassIfExists("io.github.aedev.flow.player.stream.CaptionTrackResolver", p.classLoader)
+        }.getOrNull()
+        if (resolver == null) { Log.w(TAG, "Flow CaptionTrackResolver not found"); return }
+        val methods = runCatching { resolver.declaredMethods.map { it.name }.distinct().filter { it.contains("resolve", true) || it.contains("track", true) } }.getOrDefault(emptyList())
+        if (methods.isEmpty()) { Log.w(TAG, "No recognizable Flow caption resolver methods"); return }
+        var installed = 0
+        methods.forEach { methodName ->
+            runCatching {
                 XposedBridge.hookAllMethods(resolver, methodName, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        val tracks = param.result as? Iterable<*> ?: return
-                        var found = 0
-                        tracks.forEach { track ->
-                            if (track == null) return@forEach
-                            val url = runCatching {
-                                XposedHelpers.callMethod(track, "getUrl") as? String
-                            }.getOrNull()?.takeIf { it.startsWith("http") } ?: return@forEach
-                            val language = runCatching {
-                                XposedHelpers.callMethod(track, "getLanguageTag")?.toString()
-                            }.getOrNull().orEmpty()
-                            DubController.onSubtitleUrlCaptured(url, "Flow.CaptionTrackResolver.$methodName")
-                            found++
-                            Log.i(TAG, "Flow resolved caption track language=$language")
-                        }
-                        if (found == 0) Log.i(TAG, "Flow caption resolver returned no tracks method=$methodName")
+                        val found = extractCaptionTracks(param.result)
+                        if (found.isEmpty()) Log.i(TAG, "Flow resolver returned no extractable tracks method=" + methodName)
+                        found.forEach { pair -> onCaptionUrl(pair.first, "Flow.CaptionTrackResolver." + methodName) }
                     }
                 })
-                hooked++
+                installed++
+            }.onFailure { Log.w(TAG, "Flow resolver hook failed method=" + methodName, it) }
+        }
+        Log.i(TAG, "Flow resolver hooks installed=" + installed + " methods=" + methods.joinToString())
+    }
+
+    private fun extractCaptionTracks(result: Any?): List<Pair<String, String>> {
+        if (result == null) return emptyList()
+        val found = linkedMapOf<String, String>()
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        fun visit(value: Any?, depth: Int) {
+            if (value == null || depth > 4 || !seen.add(value)) return
+            when {
+                value is Iterable<*> -> value.forEach { visit(it, depth + 1) }
+                value.javaClass.isArray -> for (i in 0 until java.lang.reflect.Array.getLength(value)) visit(java.lang.reflect.Array.get(value, i), depth + 1)
+                value is String -> Unit
+                else -> {
+                    val url = readTrackString(value, listOf("getUrl", "url", "getBaseUrl", "baseUrl"))
+                    if (!url.isNullOrBlank() && url.startsWith("http", true) && url.contains("timedtext", true)) {
+                        val lang = readTrackString(value, listOf("getLanguageTag", "languageTag", "getLanguageCode", "languageCode")).orEmpty()
+                        found[url] = lang
+                    } else if (depth < 4) {
+                        listOf("getTracks", "getCaptions", "getItems", "getResolvedCaptions", "getTrackList").forEach { getter ->
+                            runCatching { XposedHelpers.callMethod(value, getter) }.getOrNull()?.let { visit(it, depth + 1) }
+                        }
+                        runCatching { value.javaClass.declaredFields.toList() }.getOrDefault(emptyList()).forEach { field ->
+                            if (field.name.contains("track", true) || field.name.contains("caption", true) || field.name == "items")
+                                runCatching { field.isAccessible = true; field.get(value) }.getOrNull()?.let { visit(it, depth + 1) }
+                        }
+                    }
+                }
             }
-            Log.i(TAG, "Flow native caption resolver hooks installed=$hooked")
-        }.onFailure { Log.e(TAG, "Flow caption resolver hook failed", it) }
+        }
+        visit(result, 0)
+        return found.map { it.key to it.value }
+    }
+
+    private fun readTrackString(target: Any, names: List<String>): String? {
+        names.forEach { name ->
+            val methodValue = runCatching { XposedHelpers.callMethod(target, name) }.getOrNull()
+            if (methodValue is String && methodValue.isNotBlank()) return methodValue
+            val fieldName = name.removePrefix("get").replaceFirstChar { it.lowercase() }
+            val fieldValue = runCatching {
+                var type: Class<*>? = target.javaClass
+                var field: java.lang.reflect.Field? = null
+                while (type != null && field == null) { field = type.declaredFields.firstOrNull { it.name == name || it.name == fieldName }; type = type.superclass }
+                field?.also { it.isAccessible = true }?.get(target)
+            }.getOrNull()
+            if (fieldValue is String && fieldValue.isNotBlank()) return fieldValue
+        }
+        return null
+    }
+
+    private fun onCaptionUrl(url: String, source: String) {
+        if (url.isBlank()) return
+        Log.i(TAG, "Subtitle URL captured via " + source)
+        DubController.onSubtitleUrlCaptured(url, source)
     }
 
     private fun hookUrlConnection() {
@@ -189,10 +230,6 @@ class MainHook : IXposedHookLoadPackage {
 
     private fun capture(url: String, source: String) {
         val lower = url.lowercase()
-        if ((lower.contains("/api/timedtext") || lower.contains("timedtext")) &&
-            (lower.contains("fmt=json3") || lower.contains("fmt=srv3") || lower.contains("v="))) {
-            Log.i(TAG, "Subtitle URL captured via $source")
-            DubController.onSubtitleUrlCaptured(url, source)
-        }
+        if (lower.contains("timedtext")) onCaptionUrl(url, source)
     }
 }
