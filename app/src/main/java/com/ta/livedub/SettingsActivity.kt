@@ -186,6 +186,7 @@ class SettingsActivity : Activity() {
         }
 
         val geminiKey = edit(s.geminiKey, "Nhập Gemini API Key", true)
+        var detectedGeminiModel = s.geminiModel
         val keyCard = addCard(root, "02  ·  Gemini API")
         keyCard.addView(label("Dùng để dịch nội dung phụ đề", 13f, secondary))
         addGap(keyCard, 7)
@@ -204,37 +205,25 @@ class SettingsActivity : Activity() {
             }
             geminiCheckButton.text = "Đang xác thực…"
             geminiCheckButton.isEnabled = false
-            geminiStatus.text = "Đang xác thực API key và quyền truy cập model…"
+            geminiStatus.text = "Đang dò model khả dụng và kiểm tra generateContent…"
             geminiStatus.setTextColor(secondary)
             thread {
-                val result = runCatching {
-                    val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/${TranslationClient.MODEL_ID}:generateContent?key=" +
-                        URLEncoder.encode(key, "UTF-8")
-                    val payload = JSONObject()
-                        .put("contents", JSONArray().put(JSONObject()
-                            .put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK.")))))
-                    val conn = URL(endpoint).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 10000
-                    conn.readTimeout = 15000
-                    conn.requestMethod = "POST"
-                    conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = conn.responseCode
-                    val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    conn.disconnect()
-                    if (code in 200..299) "Kết nối thành công · Gemini API đã phản hồi."
-                    else {
-                        val detail = runCatching {
-                            JSONObject(response).optJSONObject("error")?.optString("message").orEmpty()
-                        }.getOrDefault("")
-                        "Kết nối thất bại · HTTP $code${if (detail.isNotBlank()) ": $detail" else ""}"
-                    }
-                }.getOrElse { "Kết nối thất bại · ${it.message ?: "Không thể kết nối Google Gemini."}" }
+                val result = runCatching { TranslationClient.discoverAndVerify(key) }
                 runOnUiThread {
-                    geminiStatus.text = result
-                    geminiStatus.setTextColor(if (result.startsWith("Kết nối thành công")) success else danger)
+                    if (result.isSuccess) {
+                        detectedGeminiModel = result.getOrThrow()
+                        val latest = ConfigContract.loadFromPrefs(this@SettingsActivity)
+                        ConfigContract.saveToPrefs(this@SettingsActivity, latest.copy(
+                            geminiKey = key,
+                            geminiModel = detectedGeminiModel
+                        ))
+                        geminiStatus.text = "Đã kết nối · Đang dùng: $detectedGeminiModel"
+                        geminiStatus.setTextColor(success)
+                    } else {
+                        val error = result.exceptionOrNull()
+                        geminiStatus.text = "Kết nối thất bại · ${error?.message ?: "Không thể dò model Gemini."}"
+                        geminiStatus.setTextColor(danger)
+                    }
                     geminiCheckButton.text = "Xác nhận kết nối Gemini"
                     geminiCheckButton.isEnabled = true
                 }
@@ -301,6 +290,7 @@ class SettingsActivity : Activity() {
             ConfigContract.saveToPrefs(this@SettingsActivity, DubSettings(
                 serverUrl = server.text.toString().trim(),
                 geminiKey = geminiKey.text.toString().trim(),
+                geminiModel = detectedGeminiModel,
                 voice = voice.text.toString().trim().ifBlank { "Mai Anh" },
                 sourceLang = languages[lang.selectedItemPosition],
                 originalVolume = original.progress,
