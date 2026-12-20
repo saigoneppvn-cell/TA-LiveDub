@@ -16,6 +16,7 @@ class TtsAudioPlayer(private val context:Context) {
  private val http=OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS).readTimeout(40,TimeUnit.SECONDS).build()
  private var player:MediaPlayer?=null
  private var enhancer:LoudnessEnhancer?=null
+ var onSpeakingChanged:((Boolean)->Unit)?=null
  suspend fun prepare(server:String,text:String,voice:String):File?=withContext(Dispatchers.IO) {
   if(server.isBlank()||text.isBlank()) return@withContext null
   val json=JSONObject().put("model","vieneu-v3-turbo").put("input",text).put("voice",voice).put("response_format","mp3")
@@ -35,7 +36,7 @@ class TtsAudioPlayer(private val context:Context) {
    setDataSource(file.absolutePath); setVolume(gain.coerceAtMost(1f),gain.coerceAtMost(1f))
    setOnPreparedListener {
     if(gain>1f) runCatching { enhancer=LoudnessEnhancer(it.audioSessionId).apply { setTargetGain((2000.0*kotlin.math.log10(gain.toDouble())).toInt()); enabled=true } }
-    it.start()
+    onSpeakingChanged?.invoke(true); it.start()
    }
    setOnCompletionListener { releaseAudio(); file.delete() }
    setOnErrorListener { _,_,_ -> releaseAudio(); file.delete(); true }
@@ -43,8 +44,8 @@ class TtsAudioPlayer(private val context:Context) {
   }
  }
  @Synchronized fun stop() {
-  player?.let { runCatching { if(it.isPlaying) it.stop() }; runCatching { it.release() } }; player=null; releaseEnhancer()
+  player?.let { runCatching { if(it.isPlaying) it.stop() }; runCatching { it.release() } }; player=null; releaseEnhancer(); onSpeakingChanged?.invoke(false)
  }
- private fun releaseAudio() { runCatching { player?.release() }; player=null; releaseEnhancer() }
+ private fun releaseAudio() { runCatching { player?.release() }; player=null; releaseEnhancer(); onSpeakingChanged?.invoke(false) }
  private fun releaseEnhancer() { runCatching { enhancer?.enabled=false }; runCatching { enhancer?.release() }; enhancer=null }
 }
