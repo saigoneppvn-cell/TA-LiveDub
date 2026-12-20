@@ -124,7 +124,9 @@ object DubController {
         scope.launch {
             try {
                 val cue = cues[index]
+                val translateStarted = android.os.SystemClock.elapsedRealtime()
                 val translated = cue.vi ?: TranslationClient.translate(appContext ?: return@launch, cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
+                Log.i(TAG, "Translation cue=" + index + " ms=" + (android.os.SystemClock.elapsedRealtime() - translateStarted) + " chars=" + translated.length)
                 val file = tts?.prepare(translated, settings.voice)
                     ?: error("Bộ phát giọng đọc chưa được khởi tạo.")
                 prepared[index] = file
