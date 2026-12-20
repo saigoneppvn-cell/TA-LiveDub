@@ -124,7 +124,11 @@ object DubController {
                 val translated = cue.vi ?: TranslationClient.translate(appContext ?: return@launch, cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
                 val file = tts?.prepare(translated, settings.voice)
                 if (file != null) prepared[index] = file
-            } catch (t: Throwable) { Log.w(TAG, "Cue preparation failed index=$index", t) }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Cue preparation failed index=$index", t)
+                val reason = (t.message ?: t.javaClass.simpleName).take(110)
+                main.post { if (active) GlassOverlayManager.show("LỖI DỊCH: $reason") }
+            }
             finally { preparing.remove(index) }
         }
     }
