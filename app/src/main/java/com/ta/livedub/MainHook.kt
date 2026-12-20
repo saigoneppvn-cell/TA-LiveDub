@@ -27,6 +27,11 @@ class MainHook : IXposedHookLoadPackage {
     override fun beforeHookedMethod(param:MethodHookParam) { (param.thisObject as? URL)?.toString()?.let(::capture) }
    })
   }.onFailure { Log.w("TA-LiveDub","URL hook failed",it) }
+  runCatching {
+   XposedHelpers.findAndHookMethod(URL::class.java,"openConnection",java.net.Proxy::class.java,object:XC_MethodHook(){
+    override fun beforeHookedMethod(param:MethodHookParam) { (param.thisObject as? URL)?.toString()?.let(::capture) }
+   })
+  }.onFailure { Log.i("TA-LiveDub","URL proxy hook unavailable") }
 
   // OkHttp is used by multiple YouTube services and is a second independent capture path.
   runCatching {
@@ -42,6 +47,13 @@ class MainHook : IXposedHookLoadPackage {
   listOf("org.chromium.net.impl.CronetUrlRequestBuilderImpl","org.chromium.net.impl.CronetUrlRequest").forEach { name ->
    runCatching {
     val cls=XposedHelpers.findClassIfExists(name,p.classLoader) ?: return@runCatching
+    cls.declaredConstructors.filter { ctor -> ctor.parameterTypes.any { it==String::class.java } }.forEach { ctor ->
+     XposedBridge.hookMethod(ctor,object:XC_MethodHook(){
+      override fun beforeHookedMethod(param:MethodHookParam) {
+       param.args.filterIsInstance<String>().forEach(::capture)
+      }
+     })
+    }
     cls.declaredMethods.filter { it.name=="build" || it.name=="start" }.forEach { method ->
      XposedBridge.hookMethod(method,object:XC_MethodHook(){
       override fun beforeHookedMethod(param:MethodHookParam) {
