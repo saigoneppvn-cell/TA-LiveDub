@@ -81,7 +81,10 @@ object ModuleSettings {
 
 class SettingsProvider : ContentProvider() {
     override fun onCreate() = true
-    private fun values(): DubSettings = ConfigContract.loadFromPrefs(context ?: return DubSettings())
+    private fun values(): DubSettings {
+        val ctx = context ?: return DubSettings()
+        return ConfigContract.loadFromPrefs(ctx)
+    }
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         val s = values()
         return MatrixCursor(ConfigContract.COLUMNS).apply {
