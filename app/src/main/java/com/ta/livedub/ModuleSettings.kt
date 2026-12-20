@@ -10,11 +10,12 @@ import android.net.Uri
 data class DubSettings(
     val serverUrl: String = "http://192.168.1.100:8000/v1",
     val geminiKey: String = "",
-    val voice: String = "nam",
+    val voice: String = "Mai Anh",
     val sourceLang: String = "Auto",
     val originalVolume: Int = 20,
     val ttsVolume: Int = 100,
-    val overlayEnabled: Boolean = true
+    val overlayEnabled: Boolean = true,
+    val vieneuApiKey: String = ""
 )
 
 object ConfigContract {
@@ -23,23 +24,25 @@ object ConfigContract {
     const val PREFS = "ta_livedub_prefs"
     const val SERVER_URL = "server_url"
     const val API_KEY = "api_key"
+    const val VIENEU_API_KEY = "vieneu_api_key"
     const val VOICE = "voice"
     const val SOURCE_LANG = "source_lang"
     const val ORIGINAL_VOLUME = "original_volume"
     const val DUB_VOLUME = "dub_volume"
     const val OVERLAY_ENABLED = "overlay_enabled"
-    val COLUMNS = arrayOf(SERVER_URL, API_KEY, VOICE, SOURCE_LANG, ORIGINAL_VOLUME, DUB_VOLUME, OVERLAY_ENABLED)
+    val COLUMNS = arrayOf(SERVER_URL, API_KEY, VOICE, SOURCE_LANG, ORIGINAL_VOLUME, DUB_VOLUME, OVERLAY_ENABLED, VIENEU_API_KEY)
 
     fun loadFromPrefs(context: Context): DubSettings {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return DubSettings(
-            p.getString(SERVER_URL, "http://192.168.1.100:8000/v1") ?: "",
-            p.getString(API_KEY, "") ?: "",
-            p.getString(VOICE, "nam") ?: "nam",
-            p.getString(SOURCE_LANG, "Auto") ?: "Auto",
-            p.getInt(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
-            p.getInt(DUB_VOLUME, 100).coerceIn(0, 150),
-            p.getBoolean(OVERLAY_ENABLED, true)
+            serverUrl = p.getString(SERVER_URL, "http://192.168.1.100:8000/v1") ?: "",
+            geminiKey = p.getString(API_KEY, "") ?: "",
+            voice = p.getString(VOICE, "Mai Anh") ?: "Mai Anh",
+            sourceLang = p.getString(SOURCE_LANG, "Auto") ?: "Auto",
+            originalVolume = p.getInt(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
+            ttsVolume = p.getInt(DUB_VOLUME, 100).coerceIn(0, 150),
+            overlayEnabled = p.getBoolean(OVERLAY_ENABLED, true),
+            vieneuApiKey = p.getString(VIENEU_API_KEY, "") ?: ""
         )
     }
 
@@ -47,7 +50,8 @@ object ConfigContract {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(SERVER_URL, settings.serverUrl.trim())
             .putString(API_KEY, settings.geminiKey.trim())
-            .putString(VOICE, settings.voice)
+            .putString(VIENEU_API_KEY, settings.vieneuApiKey.trim())
+            .putString(VOICE, settings.voice.trim())
             .putString(SOURCE_LANG, settings.sourceLang)
             .putInt(ORIGINAL_VOLUME, settings.originalVolume.coerceIn(0, 100))
             .putInt(DUB_VOLUME, settings.ttsVolume.coerceIn(0, 150))
@@ -62,13 +66,14 @@ object ConfigContract {
             fun str(key: String, fallback: String) = c.getString(c.getColumnIndexOrThrow(key)) ?: fallback
             fun int(key: String, fallback: Int) = c.getInt(c.getColumnIndexOrThrow(key))
             DubSettings(
-                str(SERVER_URL, "http://192.168.1.100:8000/v1"),
-                str(API_KEY, ""),
-                str(VOICE, "nam"),
-                str(SOURCE_LANG, "Auto"),
-                int(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
-                int(DUB_VOLUME, 100).coerceIn(0, 150),
-                c.getInt(c.getColumnIndexOrThrow(OVERLAY_ENABLED)) != 0
+                serverUrl = str(SERVER_URL, "http://192.168.1.100:8000/v1"),
+                geminiKey = str(API_KEY, ""),
+                voice = str(VOICE, "Mai Anh"),
+                sourceLang = str(SOURCE_LANG, "Auto"),
+                originalVolume = int(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
+                ttsVolume = int(DUB_VOLUME, 100).coerceIn(0, 150),
+                overlayEnabled = c.getInt(c.getColumnIndexOrThrow(OVERLAY_ENABLED)) != 0,
+                vieneuApiKey = str(VIENEU_API_KEY, "")
             )
         } ?: loadFromPrefs(context)
     }.getOrElse { loadFromPrefs(context) }
@@ -88,7 +93,7 @@ class SettingsProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         val s = values()
         return MatrixCursor(ConfigContract.COLUMNS).apply {
-            addRow(arrayOf(s.serverUrl, s.geminiKey, s.voice, s.sourceLang, s.originalVolume, s.ttsVolume, if (s.overlayEnabled) 1 else 0))
+            addRow(arrayOf(s.serverUrl, s.geminiKey, s.voice, s.sourceLang, s.originalVolume, s.ttsVolume, if (s.overlayEnabled) 1 else 0, s.vieneuApiKey))
             setNotificationUri(context?.contentResolver, ConfigContract.SETTINGS_URI)
         }
     }
@@ -104,6 +109,7 @@ class SettingsProvider : ContentProvider() {
         val next = old.copy(
             serverUrl = text(ConfigContract.SERVER_URL, old.serverUrl),
             geminiKey = text(ConfigContract.API_KEY, old.geminiKey),
+            vieneuApiKey = text(ConfigContract.VIENEU_API_KEY, old.vieneuApiKey),
             voice = text(ConfigContract.VOICE, old.voice),
             sourceLang = text(ConfigContract.SOURCE_LANG, old.sourceLang),
             originalVolume = number(ConfigContract.ORIGINAL_VOLUME, old.originalVolume).coerceIn(0, 100),
