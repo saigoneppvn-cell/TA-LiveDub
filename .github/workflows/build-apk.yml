@@ -1,5 +1,4 @@
 name: Build TA-LiveDub Korva APK
-# Korva branch preview builds are separate from the stable main release.
 on:
   push:
     branches: [ main, feat/korvatts-ondevice ]
@@ -25,3 +24,15 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish preview release from main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: korva-v1.3.0-build-${{ github.run_number }}
+          name: TA-LiveDub Korva v1.3.0 Preview #${{ github.run_number }}
+          body: |
+            Automated preview build from main.
+            Includes local KorvaTTS ONNX speech synthesis, voice selection and preview, Gemini subtitle translation, and independent original/dub volume controls.
+            Runtime model download, inference, playback synchronization, and device compatibility still require physical-device validation.
+          prerelease: true
+          files: app/build/outputs/apk/debug/app-debug.apk
