@@ -18,19 +18,24 @@ class TtsAudioPlayer(private val context: Context) {
     private var player: MediaPlayer? = null
     private var enhancer: LoudnessEnhancer? = null
     var onSpeakingChanged: ((Boolean) -> Unit)? = null
+    var onPlaybackError: ((String) -> Unit)? = null
 
-    suspend fun prepare(text: String, voice: String): File? = withContext(Dispatchers.IO) {
-        if (text.isBlank()) return@withContext null
-        if (!modelManager.ready()) {
-            android.util.Log.e("TA-LiveDub", "KorvaTTS model is not installed")
-            return@withContext null
+    suspend fun prepare(text: String, voice: String): File = withContext(Dispatchers.IO) {
+        require(text.isNotBlank()) { "Nội dung tiếng Việt sau dịch đang trống." }
+        check(modelManager.ready()) { "Chưa tải đủ mô hình KorvaTTS và dữ liệu giọng đọc. Vào Cài đặt để tải mô hình." }
+        val (audio, sampleRate) = engine.synthesize(text, voice)
+        check(audio.isNotEmpty() && audio.any { kotlin.math.abs(it) > 1e-6f }) {
+            "KorvaTTS không tạo được âm thanh cho câu dịch."
         }
-        runCatching {
-            val (audio, sampleRate) = engine.synthesize(text, voice)
-            val file = File.createTempFile("ta_korva_", ".wav", context.cacheDir)
+        val file = File.createTempFile("ta_korva_", ".wav", context.cacheDir)
+        try {
             writeWav(file, audio, sampleRate)
+            check(file.length() > 44L) { "Tệp âm thanh lồng tiếng không hợp lệ." }
             file
-        }.onFailure { android.util.Log.e("TA-LiveDub", "KorvaTTS synthesis failed", it) }.getOrNull()
+        } catch (t: Throwable) {
+            file.delete()
+            throw t
+        }
     }
 
     private fun writeWav(file: File, audio: FloatArray, sampleRate: Int) {
@@ -72,8 +77,18 @@ class TtsAudioPlayer(private val context: Context) {
                 onSpeakingChanged?.invoke(true); it.start()
             }
             setOnCompletionListener { releaseAudio(); file.delete() }
-            setOnErrorListener { _, _, _ -> releaseAudio(); file.delete(); true }
-            prepareAsync()
+            setOnErrorListener { _, what, extra ->
+                android.util.Log.e("TA-LiveDub", "MediaPlayer playback error what=$what extra=$extra")
+                onPlaybackError?.invoke("Không phát được âm thanh lồng tiếng (MediaPlayer $what/$extra).")
+                releaseAudio(); file.delete(); true
+            }
+            try {
+                prepareAsync()
+            } catch (t: Throwable) {
+                android.util.Log.e("TA-LiveDub", "MediaPlayer prepare failed", t)
+                onPlaybackError?.invoke("Không khởi tạo được phát âm thanh: " + (t.message ?: t.javaClass.simpleName))
+                releaseAudio(); file.delete()
+            }
         }
     }
 
