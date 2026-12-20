@@ -20,6 +20,7 @@ class MainHook : IXposedHookLoadPackage {
         Log.i(TAG, "Injected into Flow package=${lpparam.packageName}")
         hookActivityLifecycle(lpparam)
         hookOkHttp(lpparam)
+        hookFlowCaptionResolver(lpparam)
         hookUrlConnection()
         hookPlayerClock(lpparam)
     }
@@ -113,6 +114,44 @@ class MainHook : IXposedHookLoadPackage {
                 DubController.onSubtitleUrlCaptured(url, "innerTube:$source")
             }
         }.onFailure { Log.w(TAG, "Could not parse captionTracks response", it) }
+    }
+
+    // Flow resolves YouTube caption metadata into ResolvedCaption objects before the player
+    // requests subtitle bytes. Hook this native boundary: it works even when Flow changes its
+    // HTTP stack (OkHttp, Cronet, Ktor, etc.).
+    private fun hookFlowCaptionResolver(p: XC_LoadPackage.LoadPackageParam) {
+        val className = "io.github.aedev.flow.player.stream.CaptionTrackResolver"
+        runCatching {
+            val resolver = XposedHelpers.findClassIfExists(className, p.classLoader)
+            if (resolver == null) {
+                Log.w(TAG, "Flow CaptionTrackResolver class not found")
+                return
+            }
+            var hooked = 0
+            listOf("resolve", "resolveTracklist").forEach { methodName ->
+                XposedBridge.hookAllMethods(resolver, methodName, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val tracks = param.result as? Iterable<*> ?: return
+                        var found = 0
+                        tracks.forEach { track ->
+                            if (track == null) return@forEach
+                            val url = runCatching {
+                                XposedHelpers.callMethod(track, "getUrl") as? String
+                            }.getOrNull()?.takeIf { it.startsWith("http") } ?: return@forEach
+                            val language = runCatching {
+                                XposedHelpers.callMethod(track, "getLanguageTag")?.toString()
+                            }.getOrNull().orEmpty()
+                            DubController.onSubtitleUrlCaptured(url, "Flow.CaptionTrackResolver.$methodName")
+                            found++
+                            Log.i(TAG, "Flow resolved caption track language=$language")
+                        }
+                        if (found == 0) Log.i(TAG, "Flow caption resolver returned no tracks method=$methodName")
+                    }
+                })
+                hooked++
+            }
+            Log.i(TAG, "Flow native caption resolver hooks installed=$hooked")
+        }.onFailure { Log.e(TAG, "Flow caption resolver hook failed", it) }
     }
 
     private fun hookUrlConnection() {
