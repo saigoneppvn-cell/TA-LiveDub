@@ -9,6 +9,9 @@ import android.view.ViewGroup
 import android.widget.*
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class SettingsActivity : Activity() {
@@ -90,6 +93,64 @@ class SettingsActivity : Activity() {
         val geminiKey = edit(s.geminiKey, "Gemini API Key", true)
         val keyCard = addCard(root, "2. Gemini API Key (dịch phụ đề)")
         keyCard.addView(geminiKey)
+        val geminiStatus = label("Trạng thái: Chưa kiểm tra").apply {
+            setTextColor(0xFFFFD166.toInt())
+            setPadding(0, dp(8), 0, 0)
+        }
+        val geminiCheckButton = Button(this).apply {
+            text = "XÁC NHẬN KẾT NỐI GEMINI"
+            setOnClickListener {
+                val key = geminiKey.text.toString().trim()
+                if (key.isBlank()) {
+                    geminiStatus.text = "KẾT NỐI THẤT BẠI — Chưa nhập Gemini API Key"
+                    geminiStatus.setTextColor(0xFFFF6B6B.toInt())
+                    return@setOnClickListener
+                }
+                text = "ĐANG KIỂM TRA..."
+                isEnabled = false
+                geminiStatus.text = "Trạng thái: Đang xác thực API key và quyền dùng model..."
+                geminiStatus.setTextColor(0xFFFFD166.toInt())
+                thread {
+                    val result = runCatching {
+                        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" +
+                            URLEncoder.encode(key, "UTF-8")
+                        val payload = JSONObject()
+                            .put("contents", JSONArray().put(JSONObject()
+                                .put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK.")))))
+                        val conn = URL(endpoint).openConnection() as HttpURLConnection
+                        conn.connectTimeout = 10000
+                        conn.readTimeout = 15000
+                        conn.requestMethod = "POST"
+                        conn.doOutput = true
+                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                        val code = conn.responseCode
+                        val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        conn.disconnect()
+                        if (code in 200..299) {
+                            "KẾT NỐI THÀNH CÔNG — Gemini API key hợp lệ, model gemini-2.0-flash phản hồi."
+                        } else {
+                            val detail = runCatching {
+                                JSONObject(response).optJSONObject("error")?.optString("message").orEmpty()
+                            }.getOrDefault("")
+                            "KẾT NỐI THẤT BẠI — HTTP $code${if (detail.isNotBlank()) ": $detail" else ""}"
+                        }
+                    }.getOrElse { "KẾT NỐI THẤT BẠI — ${it.message ?: "Không thể kết nối tới Google Gemini"}" }
+                    runOnUiThread {
+                        geminiStatus.text = result
+                        geminiStatus.setTextColor(
+                            if (result.startsWith("KẾT NỐI THÀNH CÔNG")) 0xFF6EE7B7.toInt()
+                            else 0xFFFF6B6B.toInt()
+                        )
+                        geminiCheckButton.text = "XÁC NHẬN KẾT NỐI GEMINI"
+                        geminiCheckButton.isEnabled = true
+                    }
+                }
+            }
+        }
+        keyCard.addView(geminiCheckButton)
+        keyCard.addView(geminiStatus)
 
         val voice = edit(s.voice, "Voice ID đúng theo máy chủ VieNeu")
         val voiceCard = addCard(root, "3. Giọng đọc và ngôn ngữ")
