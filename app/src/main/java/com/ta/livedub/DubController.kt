@@ -153,7 +153,7 @@ object DubController {
             try {
                 val cue = cues[index]
                 val translated = cue.vi ?: TranslationClient.translate(cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
-                val file = tts?.prepare(settings.serverUrl, translated, settings.voice)
+                val file = tts?.prepare(settings.serverUrl, translated, settings.voice, settings.vieneuApiKey)
                 if (file != null) prepared[index] = file
             } catch (t: Throwable) { Log.w(TAG, "Cue preparation failed index=$index", t) }
             finally { preparing.remove(index) }
