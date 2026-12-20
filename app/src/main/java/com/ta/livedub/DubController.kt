@@ -26,6 +26,7 @@ object DubController {
     @Volatile private var previousPosition = 0L
     @Volatile private var lastCapture = ""
     @Volatile private var lastCaptionUrl = ""
+    @Volatile private var lastSubtitleHeaders: Map<String, String> = emptyMap()
     @Volatile private var settings = DubSettings()
     @Volatile private var activePlayer: Any? = null
     @Volatile private var ttsSpeaking = false
@@ -64,6 +65,13 @@ object DubController {
         settings = ConfigContract.loadFromProvider(ctx); ModuleSettings.current = settings
         Log.i(TAG, "Config loaded overlay=${settings.overlayEnabled} voice=${settings.voice} lang=${settings.sourceLang}")
     }
+    fun onSubtitleRequestCaptured(url: String, headers: Map<String, String>) {
+        if (url.contains("timedtext", true)) {
+            lastCaptionUrl = url
+            lastSubtitleHeaders = headers.toMap()
+            Log.i(TAG, "Subtitle request headers captured count=" + lastSubtitleHeaders.size)
+        }
+    }
     fun onSubtitleUrlCaptured(urlStr: String, source: String) {
         if (urlStr == lastCapture) return
         Log.i(TAG, "Subtitle captured source=$source"); lastCaptionUrl = urlStr; reloadSettings()
@@ -81,7 +89,7 @@ object DubController {
         main.post { if (active) GlassOverlayManager.show("ĐANG TẢI PHỤ ĐỀ…") }
         scope.launch {
             try {
-                val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang) }
+                val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang, lastSubtitleHeaders) }
                     .getOrElse { Log.w(TAG, "Subtitle fetch failed; URL can be retried", it); emptyList() }
                 if (found.isNotEmpty()) {
                     lastCapture = url
