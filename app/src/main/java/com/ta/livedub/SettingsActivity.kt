@@ -97,7 +97,8 @@ class SettingsActivity : Activity() {
             setTextColor(0xFFFFD166.toInt())
             setPadding(0, dp(8), 0, 0)
         }
-        val geminiCheckButton = Button(this).apply {
+        lateinit var geminiCheckButton: Button
+        geminiCheckButton = Button(this).apply {
             text = "XÁC NHẬN KẾT NỐI GEMINI"
             setOnClickListener {
                 val key = geminiKey.text.toString().trim()
