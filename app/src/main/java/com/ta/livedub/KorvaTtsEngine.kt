@@ -76,6 +76,7 @@ class KorvaTtsEngine(private val manager:KorvaModelManager):AutoCloseable {
     private var indexer=IntArray(0)
     private var rate=44100; private var baseChunk=512; private var compress=6; private var latentDim=24
     private val styles=HashMap<String,Style>()
+    private val inferenceSteps = 12
     suspend fun initialize()=withContext(Dispatchers.IO) {
         check(manager.ready()) { "Chưa tải mô hình KorvaTTS trong Cài đặt." }
         if(dp!=null) return@withContext
@@ -132,10 +133,10 @@ class KorvaTtsEngine(private val manager:KorvaModelManager):AutoCloseable {
             val et=floatTensor(emb,longArrayOf(1,256,n.toLong()))
             try {
                 var latent=FloatArray(channels*length){gaussian()}
-                for(i in 0 until 32){
+                for(i in 0 until inferenceSteps){
                     val noise=floatTensor(latent,longArrayOf(1,channels.toLong(),length.toLong()))
                     val cur=floatTensor(floatArrayOf(i.toFloat()),longArrayOf(1))
-                    val total=floatTensor(floatArrayOf(32f),longArrayOf(1))
+                    val total=floatTensor(floatArrayOf(inferenceSteps.toFloat()),longArrayOf(1))
                     try { latent=run(v,mapOf("noisy_latent" to noise,"text_emb" to et,"style_ttl" to st,
                         "latent_mask" to lm,"text_mask" to tm,"current_step" to cur,"total_step" to total)) }
                     finally{noise.close();cur.close();total.close()}
