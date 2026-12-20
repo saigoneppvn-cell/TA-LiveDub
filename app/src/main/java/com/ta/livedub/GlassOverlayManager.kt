@@ -4,6 +4,9 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.*
 object GlassOverlayManager {
@@ -28,12 +31,14 @@ object GlassOverlayManager {
   val bp=FrameLayout.LayoutParams(dp(a,56),dp(a,40),Gravity.TOP or Gravity.END).apply { topMargin=dp(a,44); marginEnd=dp(a,12) }
   root.addView(button,bp)
   button.setOnTouchListener(object:View.OnTouchListener {
-   var x=0f; var y=0f; var sx=0f; var sy=0f; var moved=false
+   var x=0f; var y=0f; var sx=0f; var sy=0f; var moved=false; var longPressed=false
+   val handler=Handler(Looper.getMainLooper())
+   val longPress=Runnable { longPressed=true; panel?.visibility=if(panel?.visibility==View.VISIBLE)View.GONE else View.VISIBLE }
    override fun onTouch(v:View,e:MotionEvent):Boolean {
     when(e.action) {
-     MotionEvent.ACTION_DOWN->{x=e.rawX;y=e.rawY;sx=v.x;sy=v.y;moved=false}
-     MotionEvent.ACTION_MOVE->{if(kotlin.math.abs(e.rawX-x)>dp(a,6)||kotlin.math.abs(e.rawY-y)>dp(a,6))moved=true;if(moved){v.x=(sx+e.rawX-x).coerceIn(0f,(root.width-v.width).toFloat());v.y=(sy+e.rawY-y).coerceIn(0f,(root.height-v.height).toFloat())}}
-     MotionEvent.ACTION_UP->{if(!moved)v.performClick()}
+     MotionEvent.ACTION_DOWN->{x=e.rawX;y=e.rawY;sx=v.x;sy=v.y;moved=false;longPressed=false;handler.postDelayed(longPress,ViewConfiguration.getLongPressTimeout().toLong())}
+     MotionEvent.ACTION_MOVE->{if(kotlin.math.abs(e.rawX-x)>dp(a,6)||kotlin.math.abs(e.rawY-y)>dp(a,6))moved=true;if(moved){handler.removeCallbacks(longPress);v.x=(sx+e.rawX-x).coerceIn(0f,(root.width-v.width).toFloat());v.y=(sy+e.rawY-y).coerceIn(0f,(root.height-v.height).toFloat())}}
+     MotionEvent.ACTION_UP->{handler.removeCallbacks(longPress);if(!moved&&!longPressed)v.performClick()}
     }; return true
    }
   })
