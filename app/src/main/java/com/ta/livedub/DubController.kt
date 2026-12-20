@@ -40,16 +40,14 @@ object DubController {
         if (tts == null) tts = TtsAudioPlayer(activity.applicationContext).also { it.onSpeakingChanged = { speaking -> ttsSpeaking = speaking; applyPlayerVolume() } }
         reloadSettings()
         if (observer == null) {
-            observer = object : ContentObserver(main) {
-                override fun onChange(selfChange: Boolean) { reloadSettings() }
-            }
+            observer = object : ContentObserver(main) { override fun onChange(selfChange: Boolean) { reloadSettings() } }
             runCatching { activity.contentResolver.registerContentObserver(ConfigContract.SETTINGS_URI, true, observer!!) }
         }
         if (settings.overlayEnabled) {
             GlassOverlayManager.attach(activity, settings) { setDubbingActive(it) }
             GlassOverlayManager.onOriginalVolumeChanged = { value -> settings = settings.copy(originalVolume = value.coerceIn(0, 100)); applyPlayerVolume() }
             GlassOverlayManager.onTtsVolumeChanged = { value -> settings = settings.copy(ttsVolume = value.coerceIn(0, 150)) }
-            GlassOverlayManager.onVoiceChanged = { value -> settings = settings.copy(voice = value) }
+            GlassOverlayManager.onVoiceChanged = { value -> if (value in KorvaModelManager.VOICES) settings = settings.copy(voice = value) }
             GlassOverlayManager.onLanguageChanged = { value ->
                 settings = settings.copy(sourceLang = value)
                 lastCaptionUrl.takeIf { it.isNotBlank() }?.let { lastCapture = ""; capture(it) }
@@ -59,66 +57,42 @@ object DubController {
 
     private fun reloadSettings() {
         val ctx = appContext ?: return
-        settings = ConfigContract.loadFromProvider(ctx)
-        ModuleSettings.current = settings
+        settings = ConfigContract.loadFromProvider(ctx); ModuleSettings.current = settings
         Log.i(TAG, "Config loaded overlay=${settings.overlayEnabled} voice=${settings.voice} lang=${settings.sourceLang}")
     }
-
     fun onSubtitleUrlCaptured(urlStr: String, source: String) {
         if (urlStr == lastCapture) return
-        Log.i(TAG, "Subtitle captured source=$source")
-        lastCaptionUrl = urlStr
-        reloadSettings()
+        Log.i(TAG, "Subtitle captured source=$source"); lastCaptionUrl = urlStr; reloadSettings()
         if (!settings.overlayEnabled) return
         capture(urlStr)
     }
-
     fun capture(url: String) {
         if (url == lastCapture) return
-        lastCaptionUrl = url
-        lastCapture = url
+        lastCaptionUrl = url; lastCapture = url
         scope.launch {
-            val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang) }
-                .getOrElse { Log.w(TAG, "Subtitle fetch failed", it); emptyList() }
+            val found = runCatching { SubtitleParser.fetch(url, settings.sourceLang) }.getOrElse { Log.w(TAG, "Subtitle fetch failed", it); emptyList() }
             if (found.isNotEmpty()) {
-                cues = found
-                prepared.values.forEach { it.delete() }
-                prepared.clear()
-                preparing.clear()
-                lastScheduled.set(-1)
+                cues = found; prepared.values.forEach { it.delete() }; prepared.clear(); preparing.clear(); lastScheduled.set(-1)
                 Log.i(TAG, "Loaded ${found.size} subtitle cues")
                 if (active) found.indices.take(5).forEach(::prepareCue)
             } else Log.w(TAG, "No subtitle cues parsed from captured URL")
         }
     }
-
     fun setDubbingActive(on: Boolean) {
         active = on
         if (!on) {
-            tts?.stop()
-            prepared.values.forEach { it.delete() }
-            prepared.clear()
-            preparing.clear()
-            lastScheduled.set(-1)
-            applyPlayerVolume()
-            main.post { GlassOverlayManager.show("LỒNG TIẾNG: TẮT") }
+            tts?.stop(); prepared.values.forEach { it.delete() }; prepared.clear(); preparing.clear(); lastScheduled.set(-1)
+            applyPlayerVolume(); main.post { GlassOverlayManager.show("LỒNG TIẾNG: TẮT") }
         } else {
-            applyPlayerVolume()
-            cues.indices.take(5).forEach(::prepareCue)
+            applyPlayerVolume(); cues.indices.take(5).forEach(::prepareCue)
             main.post { GlassOverlayManager.show("LỒNG TIẾNG: BẬT") }
         }
     }
-
     fun onVideoPosition(positionMs: Long, isPlaying: Boolean) {
         val position = positionMs.coerceAtLeast(0)
         if (position + 700 < previousPosition) lastScheduled.set(-1)
-        previousPosition = position
-        videoPosition = position
-        playing = isPlaying
-        if (!isPlaying) {
-            lastScheduled.set(-1)
-            if (ttsSpeaking) tts?.stop()
-        }
+        previousPosition = position; videoPosition = position; playing = isPlaying
+        if (!isPlaying) { lastScheduled.set(-1); if (ttsSpeaking) tts?.stop() }
         if (!active || !isPlaying || cues.isEmpty()) return
         val index = cues.indexOfLast { it.startMs <= position }
         if (index < 0) return
@@ -130,30 +104,25 @@ object DubController {
                 lastScheduled.set(index.toLong())
                 val delay = (cue.startMs - position - 500).coerceAtLeast(0)
                 main.postDelayed({
-                    if (active && playing && videoPosition <= cue.endMs + 500) {
-                        GlassOverlayManager.show(cue.vi.orEmpty())
-                        tts?.play(file, settings.ttsVolume)
-                    } else file.delete()
+                    if (active && playing && videoPosition <= cue.endMs + 500) { GlassOverlayManager.show(cue.vi.orEmpty()); tts?.play(file, settings.ttsVolume) }
+                    else file.delete()
                 }, delay)
             }
         }
         if (position > cue.endMs + 300) main.post { GlassOverlayManager.show("") }
     }
-
     fun registerPlayer(player: Any) { activePlayer = player; applyPlayerVolume() }
-
     private fun applyPlayerVolume() {
         val gain = if (ttsSpeaking && active) settings.originalVolume.coerceIn(0, 100) / 100f else 1f
         activePlayer?.let { runCatching { XposedHelpers.callMethod(it, "setVolume", gain) } }
     }
-
     private fun prepareCue(index: Int) {
         if (index !in cues.indices || prepared.containsKey(index) || !preparing.add(index)) return
         scope.launch {
             try {
                 val cue = cues[index]
                 val translated = cue.vi ?: TranslationClient.translate(appContext ?: return@launch, cue.text, settings.geminiKey, settings.sourceLang).also { cue.vi = it }
-                val file = tts?.prepare(settings.serverUrl, translated, settings.voice, settings.vieneuApiKey)
+                val file = tts?.prepare(translated, settings.voice)
                 if (file != null) prepared[index] = file
             } catch (t: Throwable) { Log.w(TAG, "Cue preparation failed index=$index", t) }
             finally { preparing.remove(index) }
