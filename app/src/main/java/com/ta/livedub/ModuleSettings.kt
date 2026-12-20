@@ -11,7 +11,7 @@ data class DubSettings(
     val serverUrl: String = "http://192.168.1.100:8000/v1",
     val geminiKey: String = "",
     val geminiModel: String = "",
-    val voice: String = "Mai Anh",
+    val voice: String = "khanh_vy",
     val sourceLang: String = "Auto",
     val originalVolume: Int = 20,
     val ttsVolume: Int = 100,
@@ -40,7 +40,7 @@ object ConfigContract {
             serverUrl = p.getString(SERVER_URL, "http://192.168.1.100:8000/v1") ?: "",
             geminiKey = p.getString(API_KEY, "") ?: "",
             geminiModel = p.getString(GEMINI_MODEL, "") ?: "",
-            voice = p.getString(VOICE, "Mai Anh") ?: "Mai Anh",
+            voice = (p.getString(VOICE, "khanh_vy") ?: "khanh_vy").takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy",
             sourceLang = p.getString(SOURCE_LANG, "Auto") ?: "Auto",
             originalVolume = p.getInt(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
             ttsVolume = p.getInt(DUB_VOLUME, 100).coerceIn(0, 150),
@@ -55,7 +55,7 @@ object ConfigContract {
             .putString(API_KEY, settings.geminiKey.trim())
             .putString(GEMINI_MODEL, settings.geminiModel.trim())
             .putString(VIENEU_API_KEY, settings.vieneuApiKey.trim())
-            .putString(VOICE, settings.voice.trim())
+            .putString(VOICE, settings.voice.takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy")
             .putString(SOURCE_LANG, settings.sourceLang)
             .putInt(ORIGINAL_VOLUME, settings.originalVolume.coerceIn(0, 100))
             .putInt(DUB_VOLUME, settings.ttsVolume.coerceIn(0, 150))
@@ -73,7 +73,7 @@ object ConfigContract {
                 serverUrl = str(SERVER_URL, "http://192.168.1.100:8000/v1"),
                 geminiKey = str(API_KEY, ""),
                 geminiModel = str(GEMINI_MODEL, ""),
-                voice = str(VOICE, "Mai Anh"),
+                voice = str(VOICE, "khanh_vy").takeIf { it in KorvaModelManager.VOICES } ?: "khanh_vy",
                 sourceLang = str(SOURCE_LANG, "Auto"),
                 originalVolume = int(ORIGINAL_VOLUME, 20).coerceIn(0, 100),
                 ttsVolume = int(DUB_VOLUME, 100).coerceIn(0, 150),

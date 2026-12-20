@@ -6,8 +6,8 @@ android {
         applicationId = "com.ta.livedub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0-flow"
+        versionCode = 4
+        versionName = "1.3.0-korva"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,4 +19,5 @@ dependencies {
     compileOnly("de.robv.android.xposed:api:82")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.1")
 }
