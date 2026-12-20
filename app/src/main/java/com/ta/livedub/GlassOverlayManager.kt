@@ -46,7 +46,7 @@ object GlassOverlayManager {
   root.addView(subtitle,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply { setMargins(dp(a,24),0,dp(a,24),dp(a,24)) })
   panel=LinearLayout(a).apply { orientation=1; setPadding(dp(a,14),dp(a,12),dp(a,14),dp(a,12)); background=glass("#E61E2623","#66FFFFFF",20f); visibility=View.GONE; elevation=dp(a,12).toFloat() }
   addSpinner(a,panel!!,"Ngôn ngữ gốc",listOf("Auto","EN","JA","ZH","KO"),s.sourceLang){onLanguageChanged?.invoke(it)}
-  addSpinner(a,panel!!,"Giọng VieNeu",listOf("nam","bac","trung"),s.voice){onVoiceChanged?.invoke(it)}
+  addSpinner(a,panel!!,"Giọng KorvaTTS",listOf("nam","bac","trung"),s.voice){onVoiceChanged?.invoke(it)}
   addSlider(a,panel!!,"Âm thanh gốc",s.originalVolume,100){onOriginalVolumeChanged?.invoke(it)}
   addSlider(a,panel!!,"Âm thanh lồng tiếng",s.ttsVolume,150){onTtsVolumeChanged?.invoke(it)}
   root.addView(panel,FrameLayout.LayoutParams(dp(a,240),-2,Gravity.TOP or Gravity.END).apply { topMargin=dp(a,88); marginEnd=dp(a,12) })
