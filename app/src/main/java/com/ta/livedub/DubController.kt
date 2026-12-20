@@ -14,6 +14,7 @@ object DubController {
  @Volatile private var active=false
  @Volatile private var playing=false
  @Volatile private var videoPosition=0L
+ @Volatile private var previousPosition=0L
  @Volatile private var lastCapture=""
  @Volatile private var settings=DubSettings()
  private var tts:TtsAudioPlayer?=null
@@ -53,7 +54,10 @@ object DubController {
   }
  }
  fun onVideoPosition(positionMs:Long,isPlaying:Boolean) {
-  videoPosition=positionMs.coerceAtLeast(0); playing=isPlaying
+  val safePosition=positionMs.coerceAtLeast(0)
+  if (safePosition + 700 < previousPosition) lastScheduled.set(-1)
+  previousPosition=safePosition
+  videoPosition=safePosition; playing=isPlaying
   if(!active||!isPlaying||cues.isEmpty()) return
   val index=cues.indexOfLast { it.startMs<=positionMs }
   if(index<0) return
@@ -63,11 +67,12 @@ object DubController {
    val file=prepared.remove(index)
    if(file!=null) {
     lastScheduled.set(index.toLong())
-    main.post {
+    val waitMs=(cue.startMs-positionMs).coerceAtLeast(0)
+    main.postDelayed({
      if(active&&playing&&videoPosition<=cue.endMs+250) {
       GlassOverlayManager.show(cue.vi.orEmpty()); tts?.play(file,settings.ttsVolume)
      } else file.delete()
-    }
+    },waitMs)
    }
   }
   if(positionMs>cue.endMs+300) main.post { GlassOverlayManager.show("") }
