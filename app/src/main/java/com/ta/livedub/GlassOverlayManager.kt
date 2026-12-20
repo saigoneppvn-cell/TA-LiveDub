@@ -2,6 +2,7 @@ package com.ta.livedub
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -28,6 +30,7 @@ object GlassOverlayManager {
     var onLanguageChanged: ((String) -> Unit)? = null
     var onGeminiKeySaved: ((String) -> Unit)? = null
     var onDownloadModelRequested: (() -> Unit)? = null
+    var onToggleRequested: ((Boolean) -> Unit)? = null
 
     private var subtitle: TextView? = null
     private var panelContainer: ScrollView? = null
@@ -35,12 +38,15 @@ object GlassOverlayManager {
     private var layer: FrameLayout? = null
     private var host: Activity? = null
     private var toggleButton: TextView? = null
+    private var panelToggleBtn: Button? = null
     private var modelStatusText: TextView? = null
+    private var diagStatusText: TextView? = null
     private var downloadModelButton: Button? = null
     private var geminiKeyInput: EditText? = null
     private var lastSubtitleText: String = ""
 
     fun attach(a: Activity, s: DubSettings, modelReady: Boolean, onToggle: (Boolean) -> Unit) {
+        onToggleRequested = onToggle
         val decor = a.window.decorView as? FrameLayout ?: return
         if (layer?.parent === decor) {
             updateGeminiKey(s.geminiKey)
@@ -55,72 +61,7 @@ object GlassOverlayManager {
         layer = root
         decor.addView(root, FrameLayout.LayoutParams(-1, -1))
 
-        val button = TextView(a).apply {
-            text = "♫"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = glass("#4D1E2623", "#33FFFFFF", 18f)
-            setOnClickListener {
-                val on = tag != true
-                tag = on
-                background = glass("#4D1E2623", if (on) "#FF10B981" else "#33FFFFFF", 18f)
-                onToggle(on)
-            }
-            setOnLongClickListener {
-                togglePanel()
-                true
-            }
-        }
-        toggleButton = button
-        val bp = FrameLayout.LayoutParams(dp(a, 56), dp(a, 40), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(a, 44)
-            marginEnd = dp(a, 12)
-        }
-        root.addView(button, bp)
-
-        button.setOnTouchListener(object : View.OnTouchListener {
-            var x = 0f
-            var y = 0f
-            var sx = 0f
-            var sy = 0f
-            var moved = false
-            var longPressed = false
-            val handler = Handler(Looper.getMainLooper())
-            val longPress = Runnable {
-                longPressed = true
-                togglePanel()
-            }
-
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        x = e.rawX; y = e.rawY; sx = v.x; sy = v.y
-                        moved = false; longPressed = false
-                        handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (kotlin.math.abs(e.rawX - x) > dp(a, 6) || kotlin.math.abs(e.rawY - y) > dp(a, 6)) {
-                            moved = true
-                        }
-                        if (moved) {
-                            handler.removeCallbacks(longPress)
-                            v.x = (sx + e.rawX - x).coerceIn(0f, (root.width - v.width).toFloat())
-                            v.y = (sy + e.rawY - y).coerceIn(0f, (root.height - v.height).toFloat())
-                        }
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        handler.removeCallbacks(longPress)
-                        if (!moved && !longPressed) v.performClick()
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        handler.removeCallbacks(longPress)
-                    }
-                }
-                return true
-            }
-        })
-
+        // 1. Subtitle bar at bottom
         subtitle = TextView(a).apply {
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -137,6 +78,7 @@ object GlassOverlayManager {
             }
         )
 
+        // 2. Settings panel (added BEFORE floating button so button stays on top)
         val contentPanel = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12))
@@ -144,12 +86,67 @@ object GlassOverlayManager {
         panel = contentPanel
 
         val scroll = ScrollView(a).apply {
-            background = glass("#E61E2623", "#66FFFFFF", 20f)
+            background = glass("#F018201D", "#66FFFFFF", 20f)
             visibility = View.GONE
-            elevation = dp(a, 12).toFloat()
+            elevation = dp(a, 10).toFloat()
+            isClickable = true
             addView(contentPanel, FrameLayout.LayoutParams(-1, -2))
         }
         panelContainer = scroll
+
+        // Header row with title and Close button
+        val header = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(a, 8))
+        }
+        header.addView(TextView(a).apply {
+            text = "TA-LiveDub"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(a).apply {
+            text = "✕ Đóng"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = glass("#44FFFFFF", "#66FFFFFF", 12f)
+            setPadding(dp(a, 10), dp(a, 2), dp(a, 10), dp(a, 2))
+            minHeight = 0
+            minimumHeight = 0
+            setOnClickListener { openPanel(false) }
+        }, LinearLayout.LayoutParams(-2, dp(a, 32)))
+        contentPanel.addView(header)
+
+        // Diagnostic status line
+        val diag = TextView(a).apply {
+            text = "Phụ đề: Đang chờ · Player: Đang chờ"
+            setTextColor(Color.parseColor("#FF93C5FD"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(a, 8))
+        }
+        diagStatusText = diag
+        contentPanel.addView(diag)
+
+        // Dubbing ON/OFF button inside panel
+        val pToggle = Button(a).apply {
+            text = "▶ Bật lồng tiếng"
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = glass("#FF10B981", "#33FFFFFF", 12f)
+            setOnClickListener {
+                val next = toggleButton?.tag != true
+                setToggleState(next)
+                onToggleRequested?.invoke(next)
+                if (next) openPanel(false)
+            }
+        }
+        panelToggleBtn = pToggle
+        contentPanel.addView(pToggle, LinearLayout.LayoutParams(-1, dp(a, 40)).apply {
+            bottomMargin = dp(a, 10)
+        })
 
         addSpinner(a, contentPanel, "Ngôn ngữ gốc", listOf("Auto", "EN", "JA", "ZH", "KO"), s.sourceLang) {
             onLanguageChanged?.invoke(it)
@@ -226,12 +223,79 @@ object GlassOverlayManager {
 
         root.addView(
             scroll,
-            FrameLayout.LayoutParams(dp(a, 260), -2, Gravity.TOP or Gravity.END).apply {
+            FrameLayout.LayoutParams(dp(a, 270), -2, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(a, 88)
                 marginEnd = dp(a, 12)
                 bottomMargin = dp(a, 24)
             }
         )
+
+        // 3. Floating ♫ toggle pill (added LAST with higher elevation so it is always clickable)
+        val button = TextView(a).apply {
+            text = "♫"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            elevation = dp(a, 16).toFloat()
+            background = glass("#801E2623", "#55FFFFFF", 18f)
+            setOnClickListener {
+                val on = tag != true
+                setToggleState(on)
+                onToggle(on)
+            }
+            setOnLongClickListener {
+                togglePanel()
+                true
+            }
+        }
+        toggleButton = button
+        val bp = FrameLayout.LayoutParams(dp(a, 56), dp(a, 40), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(a, 44)
+            marginEnd = dp(a, 12)
+        }
+        root.addView(button, bp)
+
+        button.setOnTouchListener(object : View.OnTouchListener {
+            var x = 0f
+            var y = 0f
+            var sx = 0f
+            var sy = 0f
+            var moved = false
+            var longPressed = false
+            val handler = Handler(Looper.getMainLooper())
+            val longPress = Runnable {
+                longPressed = true
+                togglePanel()
+            }
+
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        x = e.rawX; y = e.rawY; sx = v.x; sy = v.y
+                        moved = false; longPressed = false
+                        handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (kotlin.math.abs(e.rawX - x) > dp(a, 6) || kotlin.math.abs(e.rawY - y) > dp(a, 6)) {
+                            moved = true
+                        }
+                        if (moved) {
+                            handler.removeCallbacks(longPress)
+                            v.x = (sx + e.rawX - x).coerceIn(0f, (root.width - v.width).toFloat())
+                            v.y = (sy + e.rawY - y).coerceIn(0f, (root.height - v.height).toFloat())
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        handler.removeCallbacks(longPress)
+                        if (!moved && !longPressed) v.performClick()
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        handler.removeCallbacks(longPress)
+                    }
+                }
+                return true
+            }
+        })
     }
 
     private fun togglePanel() {
@@ -246,8 +310,16 @@ object GlassOverlayManager {
     fun setToggleState(on: Boolean) {
         toggleButton?.apply {
             tag = on
-            background = glass("#4D1E2623", if (on) "#FF10B981" else "#33FFFFFF", 18f)
+            background = glass("#801E2623", if (on) "#FF10B981" else "#55FFFFFF", 18f)
         }
+        panelToggleBtn?.apply {
+            text = if (on) "⏹ Tắt lồng tiếng" else "▶ Bật lồng tiếng"
+            background = glass(if (on) "#FFDC2626" else "#FF10B981", "#33FFFFFF", 12f)
+        }
+    }
+
+    fun updateDiagnostics(subtitleInfo: String, playerConnected: Boolean) {
+        diagStatusText?.text = "Phụ đề: $subtitleInfo · Player: ${if (playerConnected) "Đã kết nối" else "Chưa phát"}"
     }
 
     fun updateGeminiKey(key: String) {
@@ -287,8 +359,17 @@ object GlassOverlayManager {
         changed: (String) -> Unit
     ) {
         b.addView(TextView(a).apply { text = title; setTextColor(Color.WHITE); textSize = 12f })
+        val adapter = object : ArrayAdapter<String>(a, android.R.layout.simple_spinner_item, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(Color.WHITE)
+                v.textSize = 14f
+                return v
+            }
+        }
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         b.addView(Spinner(a).apply {
-            adapter = ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, items)
+            this.adapter = adapter
             val initialIdx = items.indexOf(selected).coerceAtLeast(0)
             setSelection(initialIdx)
             var initialized = false
