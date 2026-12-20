@@ -20,7 +20,6 @@ object TranslationClient {
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
-    private val excludedTerms = listOf("embedding", "imagen", "veo", "tts", "audio")
 
     private fun encodedKey(key: String) = URLEncoder.encode(key, "UTF-8")
 
@@ -51,22 +50,14 @@ object TranslationClient {
                 }
                 if (!supportsGenerate) continue
                 val name = item.optString("name").removePrefix("models/").trim()
-                if (name.isBlank() || excludedTerms.any { name.contains(it, ignoreCase = true) }) continue
+                if (name.isBlank()) continue
                 if (name !in candidates) candidates += name
             }
-            // Prefer common fast text models, but retain every other compatible model as fallback.
-            val ordered = candidates.sortedWith(compareBy<String> {
-                when {
-                    it.contains("flash", true) && !it.contains("lite", true) -> 0
-                    it.contains("flash-lite", true) -> 1
-                    it.contains("pro", true) -> 2
-                    else -> 3
-                }
-            })
-            if (ordered.isEmpty()) {
+            // No preferred model family or hard-coded model name: preserve Google's returned order.
+            if (candidates.isEmpty()) {
                 throw IllegalStateException("Google không trả về model nào hỗ trợ generateContent.")
             }
-            ordered
+            candidates
         }
     }
 
