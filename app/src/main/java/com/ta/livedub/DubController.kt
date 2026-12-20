@@ -29,7 +29,7 @@ object DubController {
   if(tts==null) tts=TtsAudioPlayer(a.applicationContext).also { player -> player.onSpeakingChanged={ speaking -> ttsSpeaking=speaking; applyPlayerVolume() } }
   settings=readSettings(a); originalAudioPercent=settings.originalVolume
   GlassOverlayManager.attach(a,settings) { setActive(it) }
-  GlassOverlayManager.onOriginalVolumeChanged={ originalAudioPercent=it.coerceIn(0,100); settings=settings.copy(originalVolume=originalAudioPercent) }
+  GlassOverlayManager.onOriginalVolumeChanged={ originalAudioPercent=it.coerceIn(0,100); settings=settings.copy(originalVolume=originalAudioPercent); applyPlayerVolume() }
   GlassOverlayManager.onTtsVolumeChanged={ settings=settings.copy(ttsVolume=it.coerceIn(0,150)) }
   GlassOverlayManager.onVoiceChanged={ settings=settings.copy(voice=it) }
   GlassOverlayManager.onLanguageChanged={ settings=settings.copy(sourceLang=it) }
@@ -60,7 +60,7 @@ object DubController {
   if (safePosition + 700 < previousPosition) lastScheduled.set(-1)
   previousPosition=safePosition
   videoPosition=safePosition; playing=isPlaying
-  if (!isPlaying && ttsSpeaking) tts?.stop()
+  if (!isPlaying && ttsSpeaking) { lastScheduled.set(-1); tts?.stop() }
   if(!active||!isPlaying||cues.isEmpty()) return
   val index=cues.indexOfLast { it.startMs<=positionMs }
   if(index<0) return
@@ -93,7 +93,7 @@ object DubController {
     val vi=cue.vi?:TranslationClient.translate(cue.text,settings.geminiKey,settings.sourceLang).also { cue.vi=it }
     val file=tts?.prepare(settings.serverUrl,vi,settings.voice)
     if(file!=null) prepared[index]=file
-    withContext(Dispatchers.Main) { if(active&&index==cues.indexOfLast { it.startMs<=videoPosition }) GlassOverlayManager.show(vi) }
+    
    } finally { preparing.remove(index) }
   }
  }
