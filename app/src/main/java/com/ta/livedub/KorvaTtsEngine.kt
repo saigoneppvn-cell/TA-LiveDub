@@ -33,10 +33,11 @@ class KorvaModelManager(context: Context) {
         VOICES.keys.all { File(voices,"$it.json").let { f -> f.isFile && f.length()>0 } }
 
     suspend fun download(progress:(String)->Unit) = withContext(Dispatchers.IO) {
+        val coroutineContext = currentCoroutineContext()
         onnx.mkdirs(); voices.mkdirs()
         val paths = CORE.map { "onnx/$it" } + VOICES.keys.map { "voice_styles/$it.json" }
         paths.forEachIndexed { i,p ->
-            currentCoroutineContext().ensureActive()
+            coroutineContext.ensureActive()
             val dst=File(root,p)
             if (dst.isFile && dst.length()>0) progress("Đã có "+(i+1)+"/"+paths.size+" · "+dst.name)
             else {
@@ -53,7 +54,7 @@ class KorvaModelManager(context: Context) {
                     body.byteStream().use { input -> FileOutputStream(part,append).use { out ->
                         val buf=ByteArray(131072)
                         while(true) {
-                            currentCoroutineContext().ensureActive()
+                            coroutineContext.ensureActive()
                             val n=input.read(buf); if(n<0) break
                             out.write(buf,0,n)
                         }
@@ -94,6 +95,7 @@ class KorvaTtsEngine(private val manager:KorvaModelManager):AutoCloseable {
         } catch(t:Throwable){closeSessions();throw t} finally{opt.close()}
     }
     suspend fun synthesize(text:String,voice:String):Pair<FloatArray,Int> = withContext(Dispatchers.IO) {
+        val coroutineContext = currentCoroutineContext()
         initialize()
         require(voice in KorvaModelManager.VOICES){"Giọng đọc không hợp lệ"}
         require(text.isNotBlank()){"Phụ đề trống"}
@@ -101,7 +103,7 @@ class KorvaTtsEngine(private val manager:KorvaModelManager):AutoCloseable {
         val parts=ArrayList<FloatArray>()
         val chunks=chunks(text)
         chunks.forEachIndexed{i,c->
-            currentCoroutineContext().ensureActive()
+            coroutineContext.ensureActive()
             val ids=encode(c)
             if(ids.isNotEmpty()) parts.add(infer(ids,style))
             if(i<chunks.lastIndex) parts.add(FloatArray((rate*.3f).toInt()))
