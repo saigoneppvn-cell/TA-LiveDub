@@ -18,13 +18,15 @@ object DubController {
  @Volatile private var lastCapture=""
  @Volatile private var settings=DubSettings()
  private var tts:TtsAudioPlayer?=null
+ @Volatile private var activePlayer:Any?=null
+ @Volatile private var ttsSpeaking=false
  private val prepared=ConcurrentHashMap<Int,File>()
  private val preparing=ConcurrentHashMap.newKeySet<Int>()
  private val lastScheduled=AtomicLong(-1)
  var originalAudioPercent:Int=20
   private set
  fun attach(a:Activity) {
-  if(tts==null) tts=TtsAudioPlayer(a.applicationContext)
+  if(tts==null) tts=TtsAudioPlayer(a.applicationContext).also { player -> player.onSpeakingChanged={ speaking -> ttsSpeaking=speaking; applyPlayerVolume() } }
   settings=readSettings(a); originalAudioPercent=settings.originalVolume
   GlassOverlayManager.attach(a,settings) { setActive(it) }
   GlassOverlayManager.onOriginalVolumeChanged={ originalAudioPercent=it.coerceIn(0,100); settings=settings.copy(originalVolume=originalAudioPercent) }
@@ -58,6 +60,7 @@ object DubController {
   if (safePosition + 700 < previousPosition) lastScheduled.set(-1)
   previousPosition=safePosition
   videoPosition=safePosition; playing=isPlaying
+  if (!isPlaying && ttsSpeaking) tts?.stop()
   if(!active||!isPlaying||cues.isEmpty()) return
   val index=cues.indexOfLast { it.startMs<=positionMs }
   if(index<0) return
@@ -76,6 +79,11 @@ object DubController {
    }
   }
   if(positionMs>cue.endMs+300) main.post { GlassOverlayManager.show("") }
+ }
+ fun registerPlayer(player:Any) { activePlayer=player; applyPlayerVolume() }
+ private fun applyPlayerVolume() {
+  val gain=if(ttsSpeaking) originalAudioPercent.coerceIn(0,100)/100f else 1f
+  activePlayer?.let { runCatching { de.robv.android.xposed.XposedHelpers.callMethod(it,"setVolume",gain) } }
  }
  private fun prepareCue(index:Int) {
   if(index !in cues.indices||prepared.containsKey(index)||!preparing.add(index)) return
