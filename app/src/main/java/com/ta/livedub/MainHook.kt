@@ -52,7 +52,11 @@ class MainHook : IXposedHookLoadPackage {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val request = param.result ?: return
                         val url = runCatching { XposedHelpers.callMethod(request, "url").toString() }.getOrNull()
-                        if (url != null) capture(url, "okhttp:Request.Builder.build")
+                        if (url != null && url.contains("timedtext", true)) {
+                            val headers = runCatching { extractRequestHeaders(request) }.getOrDefault(emptyMap())
+                            DubController.onSubtitleRequestCaptured(url, headers)
+                            capture(url, "okhttp:Request.Builder.build")
+                        } else if (url != null) capture(url, "okhttp:Request.Builder.build")
                     }
                 })
                 Log.i(TAG, "OkHttp Request.Builder hook installed")
@@ -116,6 +120,20 @@ class MainHook : IXposedHookLoadPackage {
             } else Log.w(TAG, "OkHttp ResponseBody class not found")
         }.onFailure { Log.w(TAG, "OkHttp response hook failed", it) }
         Log.i(TAG, "OkHttp RealCall hook installed=$hooked")
+    }
+
+    private fun extractRequestHeaders(request: Any): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        val headers = XposedHelpers.callMethod(request, "headers") ?: return result
+        val count = (XposedHelpers.callMethod(headers, "size") as? Int) ?: return result
+        val allowed = setOf("cookie", "authorization", "referer", "origin", "user-agent")
+        for (i in 0 until count) {
+            val name = XposedHelpers.callMethod(headers, "name", i)?.toString() ?: continue
+            if (name.lowercase() !in allowed) continue
+            val value = XposedHelpers.callMethod(headers, "value", i)?.toString() ?: continue
+            result[name] = value
+        }
+        return result
     }
 
     private fun captureCaptionTracks(response: String, source: String) {
