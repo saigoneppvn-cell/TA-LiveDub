@@ -23,7 +23,9 @@ class TtsAudioPlayer(private val context: Context) {
     suspend fun prepare(text: String, voice: String): File = withContext(Dispatchers.IO) {
         require(text.isNotBlank()) { "Nội dung tiếng Việt sau dịch đang trống." }
         check(modelManager.ready()) { "Chưa tải đủ mô hình KorvaTTS và dữ liệu giọng đọc. Vào Cài đặt để tải mô hình." }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val (audio, sampleRate) = engine.synthesize(text, voice)
+        android.util.Log.i("TA-LiveDub", "Korva synthesis chars=" + text.length + " durationMs=" + (android.os.SystemClock.elapsedRealtime() - startedAt))
         check(audio.isNotEmpty() && audio.any { kotlin.math.abs(it) > 1e-6f }) {
             "KorvaTTS không tạo được âm thanh cho câu dịch."
         }
